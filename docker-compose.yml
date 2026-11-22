@@ -57,6 +57,38 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  windturbine-simulator:
+    build:
+      context: .
+      dockerfile: WindTurbine_Simulator/Dockerfile
+    container_name: energy-twin-windturbine
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+      - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
+      - RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
+      - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
+      - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
+      - WEATHER_SIMULATOR_URL=${WEATHER_SIMULATOR_URL:-http://host.docker.internal:5005}
+      - WIND_AUTO_START=${WIND_AUTO_START:-true}
+      - WIND_MODBUS_PORT=1505
+      - WIND_MODBUS_UNIT_ID=1
+    ports:
+      - "${WIND_MODBUS_PORT:-1505}:1505"
+      - "${WIND_WEATHER_PORT:-6100}:6100"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      simulations-master:
+        condition: service_started
+    volumes:
+      - ./logs/wind:/app/logs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
 volumes:
   rabbitmq_data:
     name: energy-twin-rabbitmq-data

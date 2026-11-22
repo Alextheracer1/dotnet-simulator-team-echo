@@ -49,8 +49,9 @@ public sealed class WindTurbineSimulationRunner
         if (_rabbitConsumer != null)
         {
             await _rabbitConsumer.StartAsync(cancellationToken).ConfigureAwait(false);
+            var deviceIdKey = _options.DeviceId.Trim().ToLowerInvariant().Replace(' ', '_');
             await _rabbitConsumer.SubscribeCommandsAsync("sim.commands.wind.#", HandleRemoteCommandAsync, cancellationToken).ConfigureAwait(false);
-            await _rabbitConsumer.SubscribeCommandsAsync("sim.commands.*.wind-1", HandleRemoteCommandAsync, cancellationToken).ConfigureAwait(false);
+            await _rabbitConsumer.SubscribeCommandsAsync($"sim.commands.*.{deviceIdKey}", HandleRemoteCommandAsync, cancellationToken).ConfigureAwait(false);
         }
 
         var environment = await masterClient.RequestEnvironmentAsync(cancellationToken).ConfigureAwait(false)
@@ -77,7 +78,7 @@ public sealed class WindTurbineSimulationRunner
             var windSpeedMps = weatherSnapshot != null
                 ? CalculateWindSpeedFromSnapshot(weatherSnapshot)
                 : GenerateSimulatedWindSpeedMps(targetTime);
-            var rawPowerKw = await CalculateActivePowerKwAsync(windSpeedMps, cancellationToken).ConfigureAwait(false);
+            var rawPowerKw = _model.CalculateActivePowerKw(windSpeedMps);
             var modbusLimit = _modbusService.ReadPowerLimitSetpoint();
             if (modbusLimit > 10000)
             {
@@ -95,7 +96,7 @@ public sealed class WindTurbineSimulationRunner
             {
                 var telemetry = new DeviceTelemetryMessage
                 {
-                    DeviceId = "wind-1",
+                    DeviceId = _options.DeviceId,
                     DeviceType = "wind",
                     Timestamp = DateTime.UtcNow,
                     VirtualTime = targetTime.ToUnixTimeSeconds(),
@@ -284,13 +285,6 @@ public sealed class WindTurbineSimulationRunner
         var baseline = _options.MinimumWindSpeedMps + (span * normalizedProfile);
         var noise = (Random.Shared.NextDouble() * 2.0 - 1.0) * (span * 0.15);
         return Math.Clamp(baseline + noise, _options.MinimumWindSpeedMps, _options.MaximumWindSpeedMps);
-    }
-
-    private async Task<double> CalculateActivePowerKwAsync(double windSpeedMps, CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        cancellationToken.ThrowIfCancellationRequested();
-        return _model.CalculateActivePowerKw(windSpeedMps);
     }
 
     private Task HandleRemoteCommandAsync(DeviceCommandMessage cmd)

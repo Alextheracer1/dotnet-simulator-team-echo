@@ -4,6 +4,7 @@ using TeamConsoleShared;
 using TeamRabbitMQShared.Configuration;
 using TeamRabbitMQShared.Consumer;
 using TeamRabbitMQShared.Publisher;
+using TeamShared.Simulation;
 using TeamShared.Weather;
 using WindTurbine_Simulator.Configuration;
 using WindTurbine_Simulator.ConsoleApp;
@@ -41,10 +42,10 @@ Console.CancelKeyPress += (_, eventArgs) =>
     cancellationTokenSource.Cancel();
 };
 
-var masterHost = Environment.GetEnvironmentVariable("SIMULATION_MASTER_HOST") ?? "127.0.0.1";
+var masterHost = SimulationEnvironmentConfig.GetMasterHost();
 await using var masterClient = new WindSimulationMasterClient(
     masterHost,
-    GetSimulationMasterPort(),
+    SimulationEnvironmentConfig.GetMasterPort(),
     $"{Environment.MachineName}-WindTurbine");
 
 ui.PrintStart(options);
@@ -80,14 +81,4 @@ finally
     modbusServer.Stop();
 }
 
-static int GetSimulationMasterPort()
-{
-    var value = Environment.GetEnvironmentVariable("SIMULATION_MASTER_PORT");
-    if (string.IsNullOrWhiteSpace(value))
-        return 1510;
 
-    if (int.TryParse(value, out var port) && port is >= 1 and <= 65535)
-        return port;
-
-    throw new InvalidOperationException("SIMULATION_MASTER_PORT muss einen TCP-Port von 1 bis 65535 enthalten.");
-}

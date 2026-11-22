@@ -2,6 +2,7 @@ namespace WindTurbine_Simulator.Configuration;
 
 public sealed class SimulationOptions
 {
+    public string DeviceId { get; init; } = "wind-1";
     public DateTimeOffset StartTime { get; init; } = DateTimeOffset.Now;
     public TimeSpan StepInterval { get; init; } = TimeSpan.FromMinutes(5);
     public TimeSpan? Duration { get; init; } = null;

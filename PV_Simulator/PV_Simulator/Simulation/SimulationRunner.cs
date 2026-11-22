@@ -40,11 +40,7 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
             await rabbitConsumer.StartAsync(cancellationToken).ConfigureAwait(false);
             var deviceIdKey = array.DeviceId.Trim().ToLowerInvariant().Replace(' ', '_');
             await rabbitConsumer.SubscribeCommandsAsync("sim.commands.pv.#", cmd => HandleRemoteCommandAsync(cmd, engine), cancellationToken).ConfigureAwait(false);
-            await rabbitConsumer.SubscribeCommandsAsync("sim.commands.*.pv-1", cmd => HandleRemoteCommandAsync(cmd, engine), cancellationToken).ConfigureAwait(false);
-            if (deviceIdKey != "pv-1")
-            {
-                await rabbitConsumer.SubscribeCommandsAsync($"sim.commands.*.{deviceIdKey}", cmd => HandleRemoteCommandAsync(cmd, engine), cancellationToken).ConfigureAwait(false);
-            }
+            await rabbitConsumer.SubscribeCommandsAsync($"sim.commands.*.{deviceIdKey}", cmd => HandleRemoteCommandAsync(cmd, engine), cancellationToken).ConfigureAwait(false);
         }
 
         await masterClient.ConnectWithRetryAsync(cancellationToken).ConfigureAwait(false);
@@ -91,7 +87,7 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
                 var isFaulted = snapshot.ManualFaultActive || snapshot.InverterStatus == InverterStatus.Faulted;
                 var telemetry = new DeviceTelemetryMessage
                 {
-                    DeviceId = "pv-1",
+                    DeviceId = array.DeviceId,
                     DeviceType = "pv",
                     Timestamp = DateTime.UtcNow,
                     VirtualTime = targetTime.ToUnixTimeSeconds(),

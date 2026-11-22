@@ -13,6 +13,8 @@
   <Project Path="Dual-Port-Charger.Tests/Dual-Port-Charger.Tests.csproj" />
   <Project Path="Battery.Tests/Battery.Tests.csproj" />
   <Project Path="Simulations-Master.Tests/Simulations-Master.Tests.csproj" />
+  <Project Path="WindTurbine_Simulator.Tests/WindTurbine_Simulator.Tests.csproj" />
+  <Project Path="WeatherSimulator.IntegrationTests/WeatherSimulator.IntegrationTests.csproj" />
   <Project Path="TeamConsoleShared/TeamConsoleShared.csproj" />
   <Project Path="WeatherSimulator/WeatherSimulator.csproj" />
 </Solution>

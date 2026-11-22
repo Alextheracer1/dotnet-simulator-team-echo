@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <StartupObject>WindTurbine_Simulator.Tests.Program</StartupObject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit" Version="2.9.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WindTurbine_Simulator\WindTurbine_Simulator.csproj" />
+    <ProjectReference Include="..\TeamShared\TeamShared.csproj" />
+    <ProjectReference Include="..\TeamRabbitMQShared\TeamRabbitMQShared.csproj" />
+  </ItemGroup>
+
+</Project>
+

@@ -9,11 +9,32 @@ public sealed class ConsoleUi
 {
     public SimulationOptions ReadOptions()
     {
+        var autoStart = string.Equals(Environment.GetEnvironmentVariable("WIND_AUTO_START"), "true", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true", StringComparison.OrdinalIgnoreCase)
+            || Console.IsInputRedirected;
+
         AnsiConsole.Write(
             new Panel(new Markup("[bold deepskyblue1]🌀 Windturbinen-Digitalzwilling[/]\n[grey62]Digitaler Zwilling für Windenergieanlagen (Vestas V90)[/]"))
                 .Border(BoxBorder.Rounded)
                 .BorderStyle(new Style(foreground: SimulationTheme.WindAccent))
                 .Expand());
+
+        var modbusPort = GetEnvInt("WIND_MODBUS_PORT") ?? GetEnvInt("MODBUS_PORT") ?? 1505;
+        var modbusUnitId = (byte)(GetEnvInt("WIND_MODBUS_UNIT_ID") ?? 1);
+
+        if (autoStart)
+        {
+            AnsiConsole.MarkupLine("[bold green]Auto-Modus aktiv[/] [grey62](WIND_AUTO_START / Container erkannt). Standardwerte werden geladen...[/]");
+            return new SimulationOptions
+            {
+                Duration = null,
+                StepInterval = TimeSpan.FromSeconds(300),
+                RatedPowerKw = 3000.0,
+                RotorAreaM2 = 8000.0,
+                ModbusPort = modbusPort,
+                ModbusUnitId = modbusUnitId
+            };
+        }
 
         AnsiConsole.Markup("[bold cyan]Standardwerte für Physik und Zeit verwenden (j/n)?[/] [grey][[j]]: [/]");
         var input = Console.ReadLine()?.Trim().ToLower();
@@ -36,8 +57,8 @@ public sealed class ConsoleUi
         }
 
         AnsiConsole.MarkupLine("\n[bold deepskyblue1]--- Netzwerkeinstellungen ---[/]");
-        var modbusPort = ReadModbusPort();
-        var modbusUnitId = ReadModbusUnitId();
+        modbusPort = ReadModbusPort(modbusPort);
+        modbusUnitId = ReadModbusUnitId(modbusUnitId);
 
         return new SimulationOptions
         {
@@ -48,6 +69,12 @@ public sealed class ConsoleUi
             ModbusPort = modbusPort,
             ModbusUnitId = modbusUnitId
         };
+    }
+
+    private static int? GetEnvInt(string name)
+    {
+        var val = Environment.GetEnvironmentVariable(name);
+        return int.TryParse(val, out var parsed) ? parsed : null;
     }
 
     public void PrintStart(SimulationOptions options, string? csvPath = null)
@@ -159,16 +186,16 @@ public sealed class ConsoleUi
         }
     }
 
-    private static int ReadModbusPort()
+    private static int ReadModbusPort(int defaultPort = 1505)
     {
         while (true)
         {
-            AnsiConsole.Markup("[bold grey85]Modbus TCP Port [grey][[1505]][/]: [/]");
+            AnsiConsole.Markup($"[bold grey85]Modbus TCP Port [grey][[{defaultPort}]][/]: [/]");
             var input = Console.ReadLine()?.Trim();
 
             if (string.IsNullOrWhiteSpace(input))
             {
-                return 1505;
+                return defaultPort;
             }
 
             if (int.TryParse(input, out var port) && port >= 1024 && port <= 65535)
@@ -180,16 +207,16 @@ public sealed class ConsoleUi
         }
     }
 
-    private static byte ReadModbusUnitId()
+    private static byte ReadModbusUnitId(byte defaultUnitId = 1)
     {
         while (true)
         {
-            AnsiConsole.Markup("[bold grey85]Modbus Unit-ID [grey][[1]][/]: [/]");
+            AnsiConsole.Markup($"[bold grey85]Modbus Unit-ID [grey][[{defaultUnitId}]][/]: [/]");
             var input = Console.ReadLine()?.Trim();
 
             if (string.IsNullOrWhiteSpace(input))
             {
-                return 1;
+                return defaultUnitId;
             }
 
             if (byte.TryParse(input, out var unitId) && unitId >= 1 && unitId <= 247)

@@ -10,6 +10,7 @@ using TeamConsoleShared;
 using TeamRabbitMQShared.Configuration;
 using TeamRabbitMQShared.Consumer;
 using TeamRabbitMQShared.Publisher;
+using TeamShared.Simulation;
 using TeamShared.Weather;
 
 SimulationTheme.InitializeConsole();
@@ -30,8 +31,8 @@ try
     var inverter = configuration.Inverter;
     var settings = configuration.Settings;
     var weatherSettings = configuration.WeatherSettings;
-    var masterHost = Environment.GetEnvironmentVariable("SIMULATION_MASTER_HOST") ?? "127.0.0.1";
-    var masterPort = GetSimulationMasterPort();
+    var masterHost = SimulationEnvironmentConfig.GetMasterHost();
+    var masterPort = SimulationEnvironmentConfig.GetMasterPort();
     await using var masterClient = new PvSimulationMasterClient(
         masterHost,
         masterPort,
@@ -84,14 +85,4 @@ static int GetModbusPort()
     throw new InvalidOperationException("PV_MODBUS_PORT muss einen TCP-Port von 1024 bis 65535 enthalten.");
 }
 
-static int GetSimulationMasterPort()
-{
-    var value = Environment.GetEnvironmentVariable("SIMULATION_MASTER_PORT");
-    if (string.IsNullOrWhiteSpace(value))
-        return 1510;
 
-    if (int.TryParse(value, out var port) && port is >= 1 and <= 65535)
-        return port;
-
-    throw new InvalidOperationException("SIMULATION_MASTER_PORT muss einen TCP-Port von 1 bis 65535 enthalten.");
-}

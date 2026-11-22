@@ -124,8 +124,8 @@ Gemäß der Aufgabenstellung 04 betreibt jedes Teammitglied einen selbst verantw
 | Teammitglied | Simulator / Dienst | Container-Name | Dockerfile | Gemappte Ports | Status & Konfiguration |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Alexander Graf** | `Dual-Port-Charger` | `energy-twin-dual-port-charger` | [Dual-Port-Charger/Dockerfile](Dual-Port-Charger/Dockerfile) | `1502:1502` (Modbus TCP) | ✅ Integriert in `docker-compose.yml`, Auto-Modus, Master- & RabbitMQ-Verbindung |
-| **Nazar Burdeinyi** | `Battery` / `Simulations-Master` | *(in Umsetzung)* | – | – | Geplant |
-| **Nikolas Giesen** | `WeatherSimulator` / `PV_Simulator` | *(in Umsetzung)* | – | – | Geplant |
+| **Nazar Burdeinyi** | `Battery` / `Simulations-Master` | `energy-twin-simulations-master` | [Simulations-Master/Dockerfile](Simulations-Master/Dockerfile) | `1510:1510` (Master TCP) | ✅ Integriert in `docker-compose.yml`, Auto-Start-Modus |
+| **Nikolas Giesen** | `WindTurbine_Simulator` (Vestas V90) | `energy-twin-windturbine` | [WindTurbine_Simulator/Dockerfile](WindTurbine_Simulator/Dockerfile) | `1505:1505` (Modbus TCP), `6100:6100` (Weather) | ✅ Integriert in `docker-compose.yml`, Auto-Modus, Master-, Wetter- & RabbitMQ-Verbindung |
 
 ---
 
@@ -209,18 +209,21 @@ Alle Feldgeräte implementieren im Registerkopf das einheitliche **LB02 Holding-
 ### 2. RabbitMQ Broker & Containerisierte Simulatoren starten
 Die Container-Infrastruktur wird über das zentrale `docker-compose.yml` gestartet:
 ```bash
-# Gesamte Infrastruktur (RabbitMQ Broker + Dual-Port-Charger Simulator) starten:
+# Gesamte Infrastruktur (RabbitMQ, Master, Charger & Windrad) starten:
 docker compose up -d
 
 # Nur RabbitMQ Broker starten:
 docker compose up -d rabbitmq
 
-# Nur den containerisierten Dual-Port-Charger starten:
+# Einzelne containerisierte Simulatoren starten:
 docker compose up -d dual-port-charger
+docker compose up -d windturbine-simulator
 ```
 * **Broker:** `localhost:5672`
 * **Management Web-UI:** `http://localhost:15672` (Benutzer: `guest`, Passwort: `guest`)
 * **Dual-Port Charger Modbus TCP:** `localhost:1502`
+* **WindTurbine Modbus TCP:** `localhost:1505`
+* **WindTurbine Weather Callback:** `localhost:6100`
 
 ### 3. Solution kompilieren
 Kompilieren Sie alle 14 Projekte der Solution:

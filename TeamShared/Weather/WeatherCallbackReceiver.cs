@@ -24,6 +24,9 @@ public sealed class WeatherCallbackReceiver : IAsyncDisposable
         PropertyNameCaseInsensitive = true
     };
 
+    // Shared HttpClient-Instanz – verhindert Socket-Erschöpfung bei häufigen Registrierungsversuchen.
+    private static readonly HttpClient SharedHttpClient = new() { Timeout = TimeSpan.FromSeconds(3) };
+
     private readonly HttpListener? _httpListener;
     private readonly TcpListener? _tcpListener;
     private readonly CancellationTokenSource _cts = new();
@@ -307,8 +310,7 @@ public sealed class WeatherCallbackReceiver : IAsyncDisposable
         var endpoint = $"{weatherSimulatorUrl.TrimEnd('/')}/api/weather/register";
         try
         {
-            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            var response = await client.PostAsJsonAsync(endpoint, registration, cancellationToken).ConfigureAwait(false);
+            var response = await SharedHttpClient.PostAsJsonAsync(endpoint, registration, cancellationToken).ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
             {
                 IsRegistered = true;

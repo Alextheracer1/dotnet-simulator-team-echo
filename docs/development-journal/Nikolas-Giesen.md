@@ -113,3 +113,47 @@ Artefacts: WindTurbine_Simulator\Configuration\SimulationOptions.cs, WindTurbine
 - **KI:** Google Gemini 3.8 Flash (High) => Identifikation des CP1252 Smart-Quote Byte-Kollisionsfehlers in Windows PowerShell 5.1, Analyse des PowerShell Switch/Break-Verhaltens, Behebung des `wt.exe`-Subcommand-Splittings durch Umstellung auf native separate PowerShell-Fenster und Optimierung der TUI-Hinweise.
 - **Artefact:** `scripts/start-all.ps1`, `scripts/start-all.bat`, `start-all.ps1`, `docs/development-journal/Nikolas-Giesen.md`
 - **Test:** Syntax-Validierung via PowerShell AST-Parser (0 Fehler), Batch-Start via `cmd.exe /c "start-all.bat -?"` erfolgreich, Prozess-Spawn-Tests für separate PowerShell-Fenster und TUI-Selektions-Logik validiert.
+
+## 2026-11-22 – Code-Qualität, Resilienz & Konfigurations-Bereinigung (PV, Wind, Weather)
+
+### Refactoring & Optimierung: Task.Yield, HttpClient-Sockets, dynamische Device-IDs und Master-Konfiguration
+- **Done:** Vier architekturelle Schwachstellen und Code-Smells im Simulationssystem behoben:
+  1. *Task.Yield Anti-Pattern:* Unnötig asynchrone Methode `CalculateActivePowerKwAsync` in `WindTurbineSimulationRunner` entfernt und durch synchronen Direktaufruf von `_model.CalculateActivePowerKw` ersetzt.
+  2. *HttpClient Socket Exhaustion:* In `WeatherCallbackReceiver` das wiederholte Instanziieren kurzlebiger `HttpClient`-Objekte bei Registrierungsversuchen durch eine statische, wiederverwendbare `SharedHttpClient`-Instanz mit Timeout ersetzt.
+  3. *Dynamische Device-IDs:* Hardcodierte IDs (`pv-1`, `wind-1`) in `SimulationRunner` (PV) und `WindTurbineSimulationRunner` aufgelöst. `SimulationOptions` um konfigurierbare `DeviceId` erweitert und RabbitMQ-Command-Subscriptions (`sim.commands.*.{deviceIdKey}`) sowie Telemetrie-Payloads dynamisch gebunden.
+  4. *SimulationMaster Konfigurationsduplikat:* Dreifach duplizierte Master-Port- und Host-Parsing-Logik in `PV_Simulator`, `WindTurbine_Simulator` und `WeatherSimulator` durch zentrale Klasse `SimulationEnvironmentConfig` in `TeamShared` vereinheitlicht.
+- **KI:** Google Gemini 3.8 Flash (High) / GitHub Copilot => Identifikation der Anti-Patterns, Bereinigung der Runner-Logik und Konsolidierung der Konfigurationsmethoden.
+- **Artefact:** `TeamShared/SimulationEnvironmentConfig.cs`, `TeamShared/Weather/WeatherCallbackReceiver.cs`, `PV_Simulator/PV_Simulator/Program.cs`, `PV_Simulator/PV_Simulator/Simulation/SimulationRunner.cs`, `WindTurbine_Simulator/Program.cs`, `WindTurbine_Simulator/Simulation/WindTurbineSimulationRunner.cs`, `WindTurbine_Simulator/Configuration/SimulationOptions.cs`, `WeatherSimulator/Program.cs`, `docs/development-journal/Nikolas-Giesen.md`
+- **Test:** Alle betroffenen Projekte (`TeamShared`, `WeatherSimulator`, `PV_Simulator`, `WindTurbine_Simulator`) via `dotnet build --no-restore -m:1` erfolgreich kompiliert (0 Fehler, 0 Warnungen).
+- **Comment:** Beseitigt redundanten Boilerplate-Code, verhindert Socket-Erschöpfung bei Registrierungs-Wiederholungen und bereitet die Simulatoren auf Multi-Instanz-Betrieb mit flexiblen Geräte-IDs vor.
+
+### xUnit Test Suite für Windkraftanlage & Master-Client-Protokoll (WindTurbine_Simulator.Tests)
+- **Done:** Neues Testprojekt `WindTurbine_Simulator.Tests` analog zu `Battery.Tests` und `Dual-Port-Charger.Tests` aufgesetzt und in die Solution `dotNET_Programmierung_2026_Aufgabe_02.slnx` eingebunden. 35 automatisierte Unit-Tests in zwei Kernbereichen implementiert:
+  1. *Dynamisches Gerätemodell (`WindTurbineModelTests`):* Verifikation der physikalischen Leistungskennlinie ($P = \frac{1}{2} \rho A c_p v^3$), kubischer Teillastbereich ($v \le 10$ m/s), Nennleistungsbegrenzung (Clipping auf 3000 kW bei Starkwind $\ge 12$ m/s), Nullleistung bei $v \le 0$ m/s, Skalierung bei abweichenden Geometrieparametern, exakte diskrete Energieakkumulation ($E = P \cdot \Delta t$) sowie Rotordynamik (RPM) und Pitch-Winkel (0° Teillast, 12° Nennlast, 90° aerodynamische Bremse/Fehlerfall).
+  2. *Zeit- & Zustandssteuerung des Masters (`MasterClientProtocolTests`):* Vollständige Abdeckung des Client-Vertrags gemäß `SimulationMaster-Client-Protocol.md`: UTC-ISO-8601-Parsing und Deserialisierung von `TimeStep`-Nachrichten, lokale Uhrenfortschreibung, Erzeugung valider Quittierungen (`Acknowledgement` mit passender Sequenz und Zielzeit), Pausenverhalten (`Environment` mit `IsRunning: false` löst kein Advance und kein ACK aus), diskrete Einzelschritte (1s bis 1h), variable Zeitschritte für Energieberechnungen sowie autonomer lokaler Offline-Fallback bei Master-Verbindungsabbruch.
+  3. *Konsolen-Testrunner (`Program.cs`):* Farbige und strukturierte Konsolenausgabe mit Zählung bestandener und fehlgeschlagener Tests.
+- **KI:** Google Gemini 3.8 Flash (High) => Erstellung der xUnit-Testsuite (AAA-Pattern, Facts und parametrisierte Theories mit Testdaten), Protokoll-Testfälle und Testrunner analog zum bestehenden Repository-Standard.
+- **Artefact:** `WindTurbine_Simulator.Tests/WindTurbine_Simulator.Tests.csproj`, `WindTurbine_Simulator.Tests/WindTurbineModelTests.cs`, `WindTurbine_Simulator.Tests/MasterClientProtocolTests.cs`, `WindTurbine_Simulator.Tests/Program.cs`, `dotNET_Programmierung_2026_Aufgabe_02.slnx`, `docs/development-journal/Nikolas-Giesen.md`
+- **Test:** Ausführung aller 35/35 Tests via `dotnet run --project WindTurbine_Simulator.Tests/WindTurbine_Simulator.Tests.csproj --no-build -m:1` (PASSED ✅, 0 Fehler).
+- **Comment:** Gewährleistet mathematische Korrektheit der aerodynamischen Windberechnungen sowie Protokollstabilität bei Master-Zeitsynchronisation und Netzwerkunterbrechungen.
+
+### xUnit HTTP REST Integration Test Suite (WeatherSimulator.IntegrationTests)
+- **Done:** Eigenständiges Integrationstest-Projekt `WeatherSimulator.IntegrationTests` implementiert und in `dotNET_Programmierung_2026_Aufgabe_02.slnx` eingebunden. Das Projekt testet die echte HTTP-REST-Kommunikationsschnittstelle des `WeatherSimulator` über TCP-Loopback:
+  1. *Test-Server-Fixture (`WeatherServerFixture`):* Startet einen echten Kestrel-Webserver auf einem dynamischen Port (`127.0.0.1:<freePort>`), lädt die realen Salzburger Wetterdaten (8.784 Stunden-Datensätze), registriert alle Produktions-Services und räumt Verbindungen und Sockets über `IAsyncDisposable` deterministisch auf.
+  2. *Fachliche Prüfungen (`WeatherApiIntegrationTests`):*
+     - `/api/weather/health`: Prüft Serverbereitschaft und Datenbestand (> 8.000 Datensätze).
+     - `/api/weather`: Fachliche Validierung der physikalischen Realdaten am Sommermittag (Sonnenstand > 45° Elevation, Azimut im Süden 160°–220°, realistische Temperatur) und Mitternacht (Elevation < 0°, keine Sonneneinstrahlung).
+     - Parametervalidierung: Prüfung von HTTP 400 Bad Request bei ungültigen Breiten-/Längengraden und Datumsformaten.
+     - End-to-End Registrierung: POST `/api/weather/register` eines Feldgeräts und Verifikation der Persistenz via GET `/api/weather/clients`.
+  3. *Konsolen-Testrunner (`Program.cs`):* Automatisierte Testausführung mit Statusanzeige und Fehlerprotokollierung.
+- **KI:** Google Gemini 3.8 Flash (High) => Konzeption der Kestrel-Integrationstest-Fixture, HttpClient-Konfiguration mit Timeouts und Erstellung der Testfälle gegen reale Salzburger Wetterdaten.
+- **Artefact:** `WeatherSimulator.IntegrationTests/WeatherSimulator.IntegrationTests.csproj`, `WeatherSimulator.IntegrationTests/WeatherServerFixture.cs`, `WeatherSimulator.IntegrationTests/WeatherApiIntegrationTests.cs`, `WeatherSimulator.IntegrationTests/Program.cs`, `dotNET_Programmierung_2026_Aufgabe_02.slnx`, `docs/development-journal/Nikolas-Giesen.md`
+- **Test:** Alle 8/8 Integrationstests via `dotnet run --project WeatherSimulator.IntegrationTests/WeatherSimulator.IntegrationTests.csproj --no-build -m:1` erfolgreich ausgeführt (PASSED ✅, 0 Fehler).
+- **Comment:** Vollständige Test-Isolation ohne externe Abhängigkeiten oder Port-Kollisionen. Validiert das Zusammenspiel von HTTP-Stack, CSV-In-Memory-Datenbank und astronomischer Sonnenstandsberechnung.
+
+### Docker-Containerisierung WindTurbine-Simulator
+Done: Multi-Stage Dockerfile für Windkraftanlage implementiert, Auto-Start für Container-Headless-Betrieb integriert und Dienst in docker-compose.yml inklusive Port-Mappings und Dokumentation angebunden.
+
+KI: Github Copilot GPT-6 Luna => Multi-Stage Dockerfile nach Teamstandard erstellt, Auto-Start in ConsoleUi implementiert und Compose-/README-Dokumentation nachgeführt.
+
+Artefacts: WindTurbine_Simulator\ConsoleApp\ConsoleUi.cs, WindTurbine_Simulator\Dockerfile, docker-compose.yml, .env.example
