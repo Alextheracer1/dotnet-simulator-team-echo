@@ -1,0 +1,15 @@
+**/.git
+**/.github
+**/.idea
+**/.vs
+**/.vscode
+**/.gemini
+**/bin/
+**/obj/
+**/logs/
+**/TestResults/
+**/*.old
+*.user
+*.suo
+**/exports
+**/data/*.csv

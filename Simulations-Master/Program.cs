@@ -28,6 +28,10 @@ public static class Program
 
         var engine = new SimulationEngine(DateTime.UtcNow);
         engine.ChangeTimeStep(GetTimeStepFromEnvironment(TimeStepEnvironmentVariable, TimeSpan.FromSeconds(1)));
+        if (GetBoolFromEnvironment("SIMULATION_MASTER_AUTO_START", defaultValue: false))
+        {
+            engine.Start();
+        }
         var port = GetPortFromEnvironment("SIMULATION_MASTER_PORT", DefaultPort);
         var server = new TcpSimulationServer(port, engine);
 
@@ -222,6 +226,21 @@ public static class Program
             return port;
 
         throw new InvalidOperationException($"Environment variable {variableName} must contain a TCP port from 1 through 65535.");
+    }
+
+    private static bool GetBoolFromEnvironment(string variableName, bool defaultValue)
+    {
+        var value = Environment.GetEnvironmentVariable(variableName);
+        if (string.IsNullOrWhiteSpace(value))
+            return defaultValue;
+
+        if (bool.TryParse(value, out var result))
+            return result;
+
+        if (int.TryParse(value, out var intResult))
+            return intResult != 0;
+
+        return defaultValue;
     }
 
     private static TimeSpan GetTimeStepFromEnvironment(string variableName, TimeSpan defaultValue)

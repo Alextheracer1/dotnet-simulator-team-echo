@@ -14,7 +14,13 @@ Hier finden Sie praxisorientierte Anleitungen zur Einrichtung und Bedienung des 
    * Zugriff und Bedienung des RabbitMQ Management Web-UI (Port 15672).
    * Anbindung der .NET-Simulatoren und Troubleshooting.
 
-2. **[Tutorial: Ausführen der .NET Applikationen](file:///Users/alex/Github/dotnet-simulator-team-echo/docs/tutorial-dotnet-applications.md)**
+2. **[Tutorial: Simulations-Master mit Docker & Compose einrichten](file:///Users/alex/Github/dotnet-simulator-team-echo/docs/tutorial-simulations-master-docker.md)**
+   * Multi-Stage Containerisierung von `Simulations-Master` auf .NET 10.
+   * Netzwerkeinbindung über Docker Bridge (`energy-twin-network`) und Port-Forwarding (1510).
+   * Automatische Taktsteuerung im Headless-Modus (`SIMULATION_MASTER_AUTO_START`).
+   * Anbindung von containerisierten und lokalen Simulatoren.
+
+3. **[Tutorial: Ausführen der .NET Applikationen](file:///Users/alex/Github/dotnet-simulator-team-echo/docs/tutorial-dotnet-applications.md)**
    * Architektur- und Komponentenübersicht (Master, Wetter, Feldgeräte, Gateway, Viewer).
    * Verbindliche 4-Phasen-Startreihenfolge.
    * Exakte Befehle und Tastatursteuerung für jedes Modul.

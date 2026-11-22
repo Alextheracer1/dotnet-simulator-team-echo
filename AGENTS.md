@@ -258,6 +258,7 @@ Als KI-Agent in diesem Projekt musst du folgende Regeln strikt beachten:
 * **Praxis-Tutorials:**
   * [Ausführen der .NET Applikationen](file:///Users/alex/Github/dotnet-simulator-team-echo/docs/tutorial-dotnet-applications.md)
   * [RabbitMQ mit Docker und .env einrichten](file:///Users/alex/Github/dotnet-simulator-team-echo/docs/tutorial-rabbitmq-docker.md)
+  * [Simulations-Master mit Docker und Compose einrichten](file:///Users/alex/Github/dotnet-simulator-team-echo/docs/tutorial-simulations-master-docker.md)
 * **Architektur & Spezifikation:**
   * [Gesamt-Projektkontext (PROJECT_CONTEXT.md)](file:///Users/alex/Github/dotnet-simulator-team-echo/PROJECT_CONTEXT.md)
   * [Master-Client-Protokoll (SimulationMaster-Client-Protocol.md)](file:///Users/alex/Github/dotnet-simulator-team-echo/TeamShared/SimulationMaster-Client-Protocol.md)

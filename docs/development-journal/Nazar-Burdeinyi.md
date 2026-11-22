@@ -242,3 +242,21 @@ Google Gemini 3.8 Flash via Antigravity Assistant zur Konzeptionierung, Protokol
 ### Test:
 - Vollständige Suite `Simulations-Master.Tests`: Alle 26/26 Tests (14 Engine-Tests, 5 TCP-Server-Tests, 7 E2E-Integrationstests) erfolgreich bestanden.
 - Gesamtlösung `dotNET_Programmierung_2026_Aufgabe_02.slnx` kompiliert fehlerfrei (`dotnet build -m:1`).
+
+## 2026-11-20 – Docker-Containerisierung und Netzwerkeinbindung des Simulations-Masters
+
+### Done:
+- Erstellung eines Multi-Stage Dockerfiles `Simulations-Master/Dockerfile` für .NET 10 (`mcr.microsoft.com/dotnet/sdk:10.0` und `runtime:10.0`) mit optimiertem Layer-Caching (`nuget.config`, `.csproj`-Vorab-Restore).
+- Implementierung der Umgebungsvariable `SIMULATION_MASTER_AUTO_START` in `Simulations-Master/Program.cs`, damit der Zeittakt im Headless-Containerbetrieb ohne manuellen Tastendruck automatisch startet.
+- Integration des `simulations-master`-Dienstes in `docker-compose.yml` inklusive Einbindung in das gemeinsame Bridge-Netzwerk `energy-twin-network` (`energy-twin-net`) und Port-Mapping `1510:1510`.
+- Erstellung von `.dockerignore` zur Vermeidung von Artefakt- und Cache-Verschmutzung im Docker-Build-Kontext.
+- Erweiterung von `.env.example` um die Konfigurationsparameter `SIMULATION_MASTER_PORT`, `SIMULATION_MASTER_TIME_STEP` und `SIMULATION_MASTER_AUTO_START`.
+- Erstellung des umfassenden Praxis-Tutorials `docs/tutorial-simulations-master-docker.md` und Verlinkung in `docs/README.md` und `AGENTS.md`.
+### KI:
+Google Gemini 3.8 Flash via Antigravity Assistant zur Konzeptionierung der Multi-Stage Containerisierung, Headless-Auto-Start-Steuerung, Docker-Compose-Netzwerkarchitektur und Tutorial-Dokumentation.
+### Artefact:
+`Simulations-Master/Dockerfile`, `.dockerignore`, `docker-compose.yml`, `.env.example`, `Simulations-Master/Program.cs`, `docs/tutorial-simulations-master-docker.md`, `docs/README.md`, `AGENTS.md`, `docs/development-journal/Nazar-Burdeinyi.md`, `Battery/development-journal.md`.
+### Test:
+- Gesamtlösung `dotNET_Programmierung_2026_Aufgabe_02.slnx` erfolgreich gebaut (`dotnet build -m:1`).
+- Alle 26 Tests der `Simulations-Master.Tests`-Suite erfolgreich ausgeführt.
+- Docker-Compose- und Dockerfile-Syntax validiert.

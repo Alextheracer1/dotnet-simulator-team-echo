@@ -19,6 +19,44 @@ services:
       retries: 5
       start_period: 15s
 
+  simulations-master:
+    build:
+      context: .
+      dockerfile: Simulations-Master/Dockerfile
+    container_name: energy-twin-simulations-master
+    restart: unless-stopped
+    ports:
+      - "${SIMULATION_MASTER_PORT:-1510}:1510"
+    environment:
+      SIMULATION_MASTER_PORT: 1510
+      SIMULATION_MASTER_TIME_STEP: ${SIMULATION_MASTER_TIME_STEP:-1s}
+      SIMULATION_MASTER_AUTO_START: ${SIMULATION_MASTER_AUTO_START:-true}
+
+  dual-port-charger:
+    build:
+      context: .
+      dockerfile: Dual-Port-Charger/Dockerfile
+    container_name: energy-twin-dual-port-charger
+    restart: unless-stopped
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+      - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
+      - RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
+      - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
+      - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
+    ports:
+      - "1502:1502"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      simulations-master:
+        condition: service_started
+    volumes:
+      - ./logs/charger:/app/logs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
 volumes:
   rabbitmq_data:
     name: energy-twin-rabbitmq-data
