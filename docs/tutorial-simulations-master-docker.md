@@ -67,7 +67,7 @@ In [.env.example](file:///C:/Users/nazar/VSComunity_Repository/NET/RabbitMQ3/.en
 | Variable | Standardwert | Beschreibung |
 | :--- | :--- | :--- |
 | `SIMULATION_MASTER_PORT` | `1510` | TCP-Port, auf dem der Master lauscht. |
-| `SIMULATION_MASTER_TIME_STEP` | `1s` | Schrittweite der Simulationsuhr (z. B. `1s`, `10s`, `1m`, `15m`, `1h`, `24h`). |
+| `SIMULATION_MASTER_TIME_STEP` | `1h` | Schrittweite der Simulationsuhr (z. B. `1s`, `10s`, `1m`, `15m`, `1h`, `24h`). |
 | `SIMULATION_MASTER_AUTO_START` | `true` | Startet den Zeittakt automatisch bei Container-Start (`true` / `false`). |
 
 ---
