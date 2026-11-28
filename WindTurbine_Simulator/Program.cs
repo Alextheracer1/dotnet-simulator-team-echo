@@ -25,7 +25,14 @@ var model = new WindTurbineModel(
 
 using var modbusServer = new WindTurbineModbusService(options.ModbusPort, options.ModbusUnitId);
 modbusServer.Start();
-AnsiConsole.MarkupLine($"[grey62][[Modbus]][/] Server lauscht auf Port [bold cyan]{options.ModbusPort}[/] (Unit ID: [bold cyan]{options.ModbusUnitId}[/])");
+if (modbusServer.UsedFallbackPort)
+{
+    AnsiConsole.MarkupLine($"[bold yellow][[Modbus]][/] Port [bold]{modbusServer.RequestedPort}[/] belegt (z. B. Docker) — lauscht auf Fallback-Port [bold cyan]{modbusServer.Port}[/] (Unit ID: [bold cyan]{modbusServer.UnitId}[/])");
+}
+else
+{
+    AnsiConsole.MarkupLine($"[grey62][[Modbus]][/] Server lauscht auf Port [bold cyan]{modbusServer.Port}[/] (Unit ID: [bold cyan]{modbusServer.UnitId}[/])");
+}
 
 var rabbitConfig = RabbitMqConfiguration.CreateDefault();
 await using var rabbitPublisher = new RabbitMqPublisher(rabbitConfig);
@@ -86,7 +93,8 @@ try
             runner.WeatherPushActive,
             runner.IsMasterRunning,
             runner.IsFaulted,
-            runner.NoticeMessage);
+            runner.NoticeMessage,
+            modbusServer.Port);
     }
 
     ui.PrintCompleted();

@@ -21,9 +21,10 @@ public sealed class ConsoleStatusRenderer
         long rabbitCount = 0,
         bool masterConnected = true,
         bool weatherPushActive = false,
-        bool isRunning = true,
+        bool isMasterRunning = true,
         bool isFaulted = false,
-        string? notice = null)
+        string? notice = null,
+        int? boundModbusPort = null)
     {
         if (Console.IsOutputRedirected || Console.IsErrorRedirected)
         {
@@ -38,14 +39,14 @@ public sealed class ConsoleStatusRenderer
             {
                 h.Title = "🌀 Windenergieanlagen Simulator (Vestas V90)";
                 h.Subtitle = "Feldgerät: Onshore-Windkraftanlage";
-                h.ModbusPort = options.ModbusPort;
+                h.ModbusPort = boundModbusPort ?? options.ModbusPort;
                 h.ModbusUnitId = options.ModbusUnitId;
                 h.SimulatedTime = snapshot.SimulatedAt.DateTime;
                 h.TickDuration = effectiveStep;
                 h.ModeBadgeMarkup = StatusBadge.Mode(true);
                 h.StatusBadgeMarkup = isFaulted
                     ? StatusBadge.Fault("STÖRUNG")
-                    : !isRunning
+                    : !isMasterRunning
                         ? StatusBadge.Paused("PAUSIERT")
                         : (snapshot.ActivePowerKw > 0
                             ? StatusBadge.Running("BETRIEB")

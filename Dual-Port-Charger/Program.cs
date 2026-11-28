@@ -14,6 +14,10 @@ namespace Dual_Port_Charger
 
             var timeStep = TimeSpan.FromMinutes(1);
             var logFilePath = SimulationLoggingConfig.ResolveCsvLogPath("dual-port-charger", "simulation.csv");
+            var modbusPortText = Environment.GetEnvironmentVariable("CHARGER_MODBUS_PORT");
+            var modbusPort = int.TryParse(modbusPortText, out var parsedModbusPort) && parsedModbusPort is >= 1 and <= 65535
+                ? parsedModbusPort
+                : 1502;
 
             var masterHost = SimulationEnvironmentConfig.GetMasterHost();
             var masterPort = SimulationEnvironmentConfig.GetMasterPort();
@@ -27,7 +31,7 @@ namespace Dual_Port_Charger
 
             await using var simulationMaster = new TeamShared.SimulationMasterClient(masterHost, masterPort, "charger-1", "charger");
             var device = new Device();
-            var simulator = new SimulatorEngine(device, timeStep, logFilePath, simulationMaster);
+            var simulator = new SimulatorEngine(device, timeStep, logFilePath, simulationMaster, modbusPort);
             var ui = new ConsoleUI(device, simulator);
 
             try

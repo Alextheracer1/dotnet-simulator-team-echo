@@ -139,7 +139,7 @@ Das Gesamtsystem bildet ein verteiltes Digital-Twin-System zur Energiesimulation
 - **Opt-in CSV-Logging & Vereinheitlichte Console UI:**
   - `TeamShared/SimulationLoggingConfig.cs`: Zentrales Opt-in CSV-Logging (`SIMULATION_CSV_LOGGING=true` → `logs/<simulator>/<datei>.csv`, oder Basisverzeichnis via `SIMULATION_LOG_DIR`). Standardmäßig deaktiviert, damit keine unerwünschten `logs/`- oder `data/`-Ordner entstehen.
   - `TeamConsoleShared`: Alle 8 Live-Konsolenapplikationen nutzen nun einheitlich `SimulationDashboard`, `SimulationHeader` (`TickDuration` im Format `1 Tick = <Dauer>`), `WithNotice(...)` für Tastenrückmeldungen ohne rohe `Console.WriteLine`-Ausgaben, `GaugeBar.AdaptiveBarWidth(...)` sowie sauberes First-Frame-Clearing via `SimulationTheme.MarkScreenDirty()`.
-- **Tests & Build:** Vollständiger Solution-Build (`dotNET_Programmierung_2026_Aufgabe_02.slnx`, 18 Projekte) baut mit 0 Fehlern. Alle 6 Test-Suites bestehen vollständig (143/143 Tests: `TeamRabbitMQShared.Tests` 13/13, `Dual-Port-Charger.Tests` 27/27, `Battery.Tests` 34/34, `WindTurbine_Simulator.Tests` 35/35, `Simulations-Master.Tests` 26/26, `WeatherSimulator.IntegrationTests` 8/8).
+- **Tests & Build:** Vollständiger Solution-Build (`dotNET_Programmierung_2026_Aufgabe_02.slnx`, 18 Projekte) baut mit 0 Fehlern. Alle 6 Test-Suites bestehen vollständig (145/145 Tests: `TeamRabbitMQShared.Tests` 15/15, `Dual-Port-Charger.Tests` 27/27, `Battery.Tests` 34/34, `WindTurbine_Simulator.Tests` 35/35, `Simulations-Master.Tests` 26/26, `WeatherSimulator.IntegrationTests` 8/8).
 
 ### 3.2 Wartung & Ausblick
 - Simulatoren und Gateway sind betriebsbereit und können nun mit der geordneten Startreihenfolge ausgeführt werden.

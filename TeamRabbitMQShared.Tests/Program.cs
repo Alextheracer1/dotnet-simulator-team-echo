@@ -11,6 +11,7 @@ class Program
         var tests = new TelemetryAndMappingTests();
         var weatherTests = new WeatherIntegrationTests();
         var loggingTests = new SimulationLoggingConfigTests();
+        var modbusPortTests = new ModbusPortFallbackTests();
 
         try
         {
@@ -66,7 +67,15 @@ class Program
             loggingTests.ResolveCsvLogPath_ExplicitFalseOverridesCustomLogDir();
             Console.WriteLine("PASSED ✅");
 
-            Console.WriteLine("\nAll 13/13 Unit & Integration Tests Passed Successfully! 🎉");
+            Console.Write("[TEST] ModbusPortFallback_WhenRequestedPortFree... ");
+            modbusPortTests.FindAvailablePort_WhenRequestedPortFree_ReturnsRequestedPort();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] ModbusPortFallback_WhenRequestedPortIsOccupied... ");
+            modbusPortTests.Start_WhenRequestedPortIsOccupied_FallsBackByTenAndReportsFallback();
+            Console.WriteLine("PASSED ✅");
+
+            Console.WriteLine("\nAll 15/15 Unit & Integration Tests Passed Successfully! 🎉");
             return 0;
         }
         catch (Exception ex)

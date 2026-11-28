@@ -55,6 +55,11 @@ public sealed class WindTurbineSimulationRunner
         WeatherCallbackReceiver? weatherReceiver,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        if (_modbusService.UsedFallbackPort)
+        {
+            SetNotice($"Modbus-Port {_modbusService.RequestedPort} belegt (z. B. Docker) — verwende Fallback-Port {_modbusService.Port}.", seconds: 15);
+        }
+
         if (_rabbitPublisher != null)
         {
             await _rabbitPublisher.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -123,8 +128,8 @@ public sealed class WindTurbineSimulationRunner
                     ActivePowerWatts = snapshot.ActivePowerKw * 1000.0,
                     CumulativeEnergyKwh = snapshot.CumulativeEnergyKwh,
                     IsOn = !_isFaulted,
-                    ModbusPort = _options.ModbusPort,
-                    ModbusUnitId = _options.ModbusUnitId
+                    ModbusPort = _modbusService.Port,
+                    ModbusUnitId = _modbusService.UnitId
                 };
                 telemetry.SetMetric("WindSpeed", snapshot.WindSpeedMps);
                 telemetry.SetMetric("RotorRpm", rotorRpm);

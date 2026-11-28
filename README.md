@@ -6,7 +6,7 @@
 [![Modbus TCP](https://img.shields.io/badge/Modbus-TCP%20(Ports%201502--1505)-00599C?style=flat)](https://modbus.org/)
 [![Spectre.Console](https://img.shields.io/badge/UI-Spectre.Console-blue?style=flat)](https://spectreconsole.net/)
 [![Build Status](https://img.shields.io/badge/Build-0%20Errors%20%7C%20Passing-brightgreen?style=flat)](dotNET_Programmierung_2026_Aufgabe_02.slnx)
-[![Tests Passing](https://img.shields.io/badge/Tests-143%2F143%20Passing-success?style=flat)](TeamRabbitMQShared.Tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-145%2F145%20Passing-success?style=flat)](TeamRabbitMQShared.Tests/)
 
 **Energy Twin 2026** ist ein industrienahes, verteiltes Simulationssystem und ein digitaler Zwilling eines modernen Microgrids mit erneuerbaren Erzeugern, Großspeichern und DC-Ladeinfrastruktur. Entwickelt als verteilte .NET 10 Multi-Prozess-Architektur für die Lehrveranstaltung *.NET Programmierung für industrienahe Anwendungen* (Leistungsbeurteilungen **LB02** & **LB03**).
 
@@ -367,11 +367,11 @@ Alle Konsolenanwendungen sind mit dem einheitlichen `TeamConsoleShared` Theme ge
 
 ## 🧪 Automatisierte Tests & Qualitätssicherung
 
-Das Repository verfügt über 6 dedizierte Test-Suites mit insgesamt **143 automatisierten Tests**:
+Das Repository verfügt über 6 dedizierte Test-Suites mit insgesamt **145 automatisierten Tests**:
 
 | Test-Suite | Tests | Schwerpunkt |
 | :--- | :---: | :--- |
-| **`TeamRabbitMQShared.Tests`** | 13/13 ✅ | Telemetrie-Mapping, Command-DTOs, Routing-Keys, Weather-Push & `SimulationLoggingConfig` |
+| **`TeamRabbitMQShared.Tests`** | 15/15 ✅ | Telemetrie-Mapping, Command-DTOs, Routing-Keys, Weather-Push, `SimulationLoggingConfig` & Modbus-Port-Fallback |
 | **`Dual-Port-Charger.Tests`** | 27/27 ✅ | Ladekurven-Interpolation, Port-Physik, Dynamic Load Balancing & Störungsmanagement |
 | **`Battery.Tests`** | 34/34 ✅ | Batteriemodell, Hardware-Grenzwerte, AutoScenario & SimulationHistory |
 | **`WindTurbine_Simulator.Tests`** | 35/35 ✅ | Aerodynamikmodell, Pitch/RPM, Energieberechnung & Master-Client-Protokoll |

@@ -15,7 +15,7 @@ public sealed class ConsoleDashboard
 {
     private readonly object _inputLock = new();
     private string _inputBuffer = string.Empty;
-    private readonly int _modbusPort;
+    private int _modbusPort;
     private readonly byte _modbusUnitId;
 
     public ConsoleDashboard(int modbusPort = SimulationOptions.DefaultModbusPort, byte modbusUnitId = 1)
@@ -23,6 +23,8 @@ public sealed class ConsoleDashboard
         _modbusPort = modbusPort;
         _modbusUnitId = modbusUnitId;
     }
+
+    public void SetModbusPort(int port) => _modbusPort = port;
 
     public async Task ReadCommandsAsync(ChannelWriter<string> writer, CancellationToken cancellationToken)
     {

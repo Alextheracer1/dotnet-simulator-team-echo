@@ -36,6 +36,10 @@ public sealed class BatteryModbusService : IAsyncDisposable
     private Task? _registerTask;
     private float _lastObservedSetpoint = float.NaN;
 
+    public int RequestedPort => _server.RequestedPort;
+    public int BoundPort => _server.BoundPort;
+    public bool UsedFallbackPort => _server.UsedFallbackPort;
+
     public BatteryModbusService(
         int port,
         byte unitId,
@@ -64,7 +68,7 @@ public sealed class BatteryModbusService : IAsyncDisposable
         // EasyModbus exposes a synchronous Listen API. Isolating it on a dedicated long-running task keeps
         // its blocking implementation away from the simulation/UI async control loop.
         _listenerTask = Task.Factory.StartNew(
-            _server.Start,
+            () => _server.Start(),
             CancellationToken.None,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default);

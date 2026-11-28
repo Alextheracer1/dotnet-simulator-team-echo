@@ -41,6 +41,11 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
         IRabbitMqConsumer? rabbitConsumer = null,
         CancellationToken cancellationToken = default)
     {
+        if (modbusService?.UsedFallbackPort == true)
+        {
+            SetNotice($"Modbus-Port {modbusService.RequestedPort} belegt (z. B. Docker) — verwende Fallback-Port {modbusService.Port}.", seconds: 15);
+        }
+
         if (rabbitPublisher != null)
         {
             await rabbitPublisher.StartAsync(cancellationToken).ConfigureAwait(false);

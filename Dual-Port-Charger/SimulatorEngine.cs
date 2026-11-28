@@ -41,12 +41,15 @@ namespace Dual_Port_Charger
         public long RabbitMqPublishedCount => _rabbitPublisher.PublishedCount;
         public string MasterSyncStatus { get; private set; }
         public string? NoticeMessage => DateTime.UtcNow <= _noticeExpiresAtUtc ? _noticeMessage : null;
+        public int ModbusPort => _modbusServer.BoundPort;
+        public byte ModbusUnitId => _modbusServer.UnitId;
 
         public SimulatorEngine(
             Device device,
             TimeSpan timeStep,
             string? logFilePath,
-            SimulationMasterClient? simulationMasterClient = null)
+            SimulationMasterClient? simulationMasterClient = null,
+            int modbusPort = 1502)
         {
             _device = device;
             _timeStep = timeStep;
@@ -54,7 +57,7 @@ namespace Dual_Port_Charger
             _logFilePath = string.IsNullOrWhiteSpace(logFilePath) ? null : logFilePath;
             _simulationMasterClient = simulationMasterClient;
             MasterSyncStatus = simulationMasterClient is null ? "FALLBACK (NO MASTER)" : "CONNECTING";
-            _modbusServer = new FieldDeviceModbusServer(1502, 1);
+            _modbusServer = new FieldDeviceModbusServer(modbusPort, 1);
             
             var rabbitConfig = RabbitMqConfiguration.CreateDefault();
             _rabbitPublisher = new RabbitMqPublisher(rabbitConfig);
@@ -79,9 +82,13 @@ namespace Dual_Port_Charger
 
         public async Task StartAsync(Action renderUi, CancellationToken cancellationToken = default)
         {
-            renderUi();
-
             _modbusServer.Start();
+            if (_modbusServer.UsedFallbackPort)
+            {
+                SetNotice($"Modbus-Port {_modbusServer.RequestedPort} belegt (z. B. Docker) — verwende Fallback-Port {_modbusServer.BoundPort}.", seconds: 15);
+            }
+
+            renderUi();
             var telemetry = Channel.CreateBounded<DeviceTelemetryMessage>(new BoundedChannelOptions(1)
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
@@ -300,8 +307,8 @@ namespace Dual_Port_Charger
                 ActivePowerWatts = (double)_device.ActivePower,
                 CumulativeEnergyKwh = (double)(_device.Energy / 1000m),
                 IsOn = true,
-                ModbusPort = 1502,
-                ModbusUnitId = 1
+                ModbusPort = _modbusServer.BoundPort,
+                ModbusUnitId = _modbusServer.UnitId
             };
 
             telemetry.SetMetric("SOC1", (double)_device.ChargingPoints[0].SOC);

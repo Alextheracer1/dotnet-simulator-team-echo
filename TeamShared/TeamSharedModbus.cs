@@ -1,4 +1,7 @@
 using System;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using EasyModbus;
 
 namespace TeamShared
@@ -40,18 +43,150 @@ namespace TeamShared
     /// </summary>
     public class FieldDeviceModbusServer
     {
+        public const int DefaultFallbackPortStep = 10;
+        public const int DefaultMaxFallbackAttempts = 50;
+
         private readonly ModbusServer _server;
         private readonly object _registerLock = new();
 
+        public int RequestedPort { get; }
+        public int BoundPort { get; private set; }
+        public byte UnitId { get; }
+        public bool UsedFallbackPort => BoundPort != RequestedPort;
+
         public FieldDeviceModbusServer(int port, byte unitId)
         {
+            RequestedPort = port;
+            BoundPort = port;
+            UnitId = unitId;
             _server = new ModbusServer();
             _server.Port = port;
             _server.UnitIdentifier = unitId;
         }
 
-        public void Start() => _server.Listen();
+        /// <summary>
+        /// Starts listening on <see cref="RequestedPort"/>. If the port is already in use
+        /// (for example by a running Docker container or another local simulator instance),
+        /// automatically steps by <paramref name="fallbackStep"/> (default +10) to avoid colliding
+        /// with other field devices' reserved LB02 ports (1502–1510).
+        /// </summary>
+        public void Start(bool allowPortFallback = true, int fallbackStep = DefaultFallbackPortStep, int maxAttempts = DefaultMaxFallbackAttempts)
+        {
+            if (!allowPortFallback)
+            {
+                _server.Port = RequestedPort;
+                BoundPort = RequestedPort;
+                _server.Listen();
+                return;
+            }
+
+            SocketException? lastException = null;
+            var attempts = Math.Max(1, maxAttempts);
+            var step = Math.Max(1, fallbackStep);
+
+            for (var i = 0; i < attempts; i++)
+            {
+                var candidatePort = RequestedPort + (i * step);
+                if (candidatePort > 65535)
+                {
+                    break;
+                }
+
+                if (!IsPortAvailable(candidatePort))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    _server.Port = candidatePort;
+                    _server.Listen();
+                    BoundPort = candidatePort;
+                    return;
+                }
+                catch (SocketException ex)
+                {
+                    lastException = ex;
+                    try { _server.StopListening(); } catch { }
+                }
+            }
+
+            throw new IOException(
+                $"Konnte Modbus-TCP-Server weder auf Port {RequestedPort} noch auf einem Fallback-Port (+{step}) starten.",
+                lastException);
+        }
+
         public void Stop() => _server.StopListening();
+
+        /// <summary>
+        /// Finds the first available TCP port starting at <paramref name="requestedPort"/>,
+        /// stepping by <paramref name="step"/> when occupied.
+        /// </summary>
+        public static int FindAvailablePort(
+            int requestedPort,
+            int step = DefaultFallbackPortStep,
+            int maxAttempts = DefaultMaxFallbackAttempts)
+        {
+            var attempts = Math.Max(1, maxAttempts);
+            var safeStep = Math.Max(1, step);
+
+            for (var i = 0; i < attempts; i++)
+            {
+                var candidate = requestedPort + (i * safeStep);
+                if (candidate > 65535)
+                {
+                    break;
+                }
+
+                if (IsPortAvailable(candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            throw new IOException(
+                $"Kein freier TCP-Port ab {requestedPort} (Schrittweite +{safeStep}) gefunden.");
+        }
+
+        private static bool IsPortAvailable(int port)
+        {
+            if (port is < 1 or > 65535)
+                return false;
+
+            if (!CanBind(IPAddress.Any, port))
+                return false;
+
+            if (!CanBind(IPAddress.Loopback, port))
+                return false;
+
+            if (Socket.OSSupportsIPv6 && !CanBind(IPAddress.IPv6Loopback, port, ignoreUnsupportedFamily: true))
+                return false;
+
+            return true;
+        }
+
+        private static bool CanBind(IPAddress address, int port, bool ignoreUnsupportedFamily = false)
+        {
+            TcpListener? listener = null;
+            try
+            {
+                listener = new TcpListener(address, port);
+                listener.Start();
+                return true;
+            }
+            catch (SocketException ex) when (ignoreUnsupportedFamily && ex.SocketErrorCode == SocketError.AddressFamilyNotSupported)
+            {
+                return true;
+            }
+            catch (SocketException)
+            {
+                return false;
+            }
+            finally
+            {
+                try { listener?.Stop(); } catch { }
+            }
+        }
 
         /// <summary>
         /// Updates the mandatory common register head.

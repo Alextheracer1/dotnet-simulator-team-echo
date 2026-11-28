@@ -32,8 +32,8 @@ public class ConsoleUI
             {
                 h.Title = "⚡ E-Auto-Ladesäule Simulator (Dual-Port CCS)";
                 h.Subtitle = "Feldgerät: DC-Schnellladestation";
-                h.ModbusPort = 1502;
-                h.ModbusUnitId = 1;
+                h.ModbusPort = _simulator.ModbusPort;
+                h.ModbusUnitId = _simulator.ModbusUnitId;
                 h.SimulatedTime = _simulator.SimulatedTime;
                 h.TickDuration = _simulator.TickDuration;
                 h.ModeBadgeMarkup = StatusBadge.Mode(_simulator.AutoMode);

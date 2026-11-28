@@ -57,6 +57,7 @@ public sealed class BatterySimulator
     private ChannelWriter<DeviceTelemetryMessage>? _rabbitTelemetryWriter;
 
     public IObservable<MeterReading> MeterUpdates => _meterUpdates;
+    private int _activeModbusPort;
     public SimulationHistory History => _history;
     public bool RabbitMqConnected => _rabbitPublisher.IsConnected;
     public long RabbitMqPublishedCount => _rabbitPublisher.PublishedCount;
@@ -65,6 +66,7 @@ public sealed class BatterySimulator
     {
         options.Validate();
         _options = options;
+        _activeModbusPort = options.ModbusPort;
         _currentSimulationTime = options.StartTime;
         _deviceLoads = AssignSocketNumbers(options.DeviceLoads);
         _simulationMasterClient = simulationMasterClient;
@@ -137,9 +139,15 @@ public sealed class BatterySimulator
                 setpoint => commands.Writer.TryWrite($"setpoint {setpoint.ToString(CultureInfo.InvariantCulture)}"),
                 () => commands.Writer.TryWrite("reset"));
             await modbusService.StartAsync(cancellationToken).ConfigureAwait(false);
+            _activeModbusPort = modbusService.BoundPort;
+            _dashboard.SetModbusPort(_activeModbusPort);
+            if (modbusService.UsedFallbackPort)
+            {
+                _notice = $"Modbus-Port {modbusService.RequestedPort} belegt (z. B. Docker) — verwende Fallback-Port {modbusService.BoundPort}.";
+            }
             if (Console.IsOutputRedirected)
             {
-                Console.WriteLine($"Battery Modbus TCP server listening on port {_options.ModbusPort}, unit {_options.ModbusUnitId}.");
+                Console.WriteLine($"Battery Modbus TCP server listening on port {_activeModbusPort}, unit {_options.ModbusUnitId}.");
             }
 
             Task? connectionTask = _simulationMasterClient?.ConnectWithRetryAsync(cancellationToken);
@@ -769,7 +777,7 @@ public sealed class BatterySimulator
             ActivePowerWatts = _battery.CurrentPowerKW * 1000d,
             CumulativeEnergyKwh = _battery.ChargedEnergyKWh + _battery.DischargedEnergyKWh,
             IsOn = true,
-            ModbusPort = _options.ModbusPort,
+            ModbusPort = _activeModbusPort,
             ModbusUnitId = _options.ModbusUnitId
         };
 

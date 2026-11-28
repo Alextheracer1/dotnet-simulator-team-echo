@@ -57,7 +57,14 @@ try
     var modbusPort = GetModbusPort();
     using var modbusServer = new PvModbusService(modbusPort, 1);
     modbusServer.Start();
-    AnsiConsole.MarkupLine($"[grey62][[Modbus]][/] Server lauscht auf Port [bold cyan]{modbusPort}[/] (Unit ID: [bold cyan]1[/])");
+    if (modbusServer.UsedFallbackPort)
+    {
+        AnsiConsole.MarkupLine($"[bold yellow][[Modbus]][/] Port [bold]{modbusServer.RequestedPort}[/] belegt (z. B. Docker) — lauscht auf Fallback-Port [bold cyan]{modbusServer.Port}[/] (Unit ID: [bold cyan]1[/])");
+    }
+    else
+    {
+        AnsiConsole.MarkupLine($"[grey62][[Modbus]][/] Server lauscht auf Port [bold cyan]{modbusServer.Port}[/] (Unit ID: [bold cyan]1[/])");
+    }
 
     var rabbitConfig = RabbitMqConfiguration.CreateDefault();
     await using var rabbitPublisher = new RabbitMqPublisher(rabbitConfig);
