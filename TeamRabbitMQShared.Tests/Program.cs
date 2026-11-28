@@ -51,6 +51,10 @@ class Program
             await weatherTests.WeatherCallbackReceiver_ReceivesAndMatchesSnapshotAsync();
             Console.WriteLine("PASSED ✅");
 
+            Console.Write("[TEST] WeatherCallbackReceiver_ResolveCallbackUrl_SupportsContainerHostname... ");
+            weatherTests.WeatherCallbackReceiver_ResolveCallbackUrl_SupportsContainerHostname();
+            Console.WriteLine("PASSED ✅");
+
             Console.Write("[TEST] SimulationLoggingConfig_DisabledByDefault... ");
             loggingTests.ResolveCsvLogPath_DisabledByDefault_ReturnsNull();
             Console.WriteLine("PASSED ✅");
@@ -75,7 +79,7 @@ class Program
             modbusPortTests.Start_WhenRequestedPortIsOccupied_FallsBackByTenAndReportsFallback();
             Console.WriteLine("PASSED ✅");
 
-            Console.WriteLine("\nAll 15/15 Unit & Integration Tests Passed Successfully! 🎉");
+            Console.WriteLine("\nAll 16/16 Unit & Integration Tests Passed Successfully! 🎉");
             return 0;
         }
         catch (Exception ex)

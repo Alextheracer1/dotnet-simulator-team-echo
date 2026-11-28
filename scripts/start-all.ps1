@@ -30,12 +30,12 @@ if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
 
 $apps = @(
     [PSCustomObject]@{ Name = "Simulations-Master";   Path = "Simulations-Master\Simulations-Master.csproj";          Delay = 3; Color = "Green";     Desc = "TCP 1510 - Taktgeber & Synchronisation";     Selected = $true;  Container = "energy-twin-simulations-master" },
-    [PSCustomObject]@{ Name = "Weather-Simulator";    Path = "WeatherSimulator\WeatherSimulator.csproj";            Delay = 2; Color = "Cyan";      Desc = "HTTP 5005 - Realdaten-Wetterdienst";         Selected = $true;  Container = "" },
+    [PSCustomObject]@{ Name = "Weather-Simulator";    Path = "WeatherSimulator\WeatherSimulator.csproj";            Delay = 2; Color = "Cyan";      Desc = "HTTP 5005 - Realdaten-Wetterdienst";         Selected = $true;  Container = "energy-twin-weather-simulator" },
     [PSCustomObject]@{ Name = "Dual-Port-Charger";    Path = "Dual-Port-Charger\Dual-Port-Charger.csproj";          Delay = 1; Color = "Magenta";   Desc = "Modbus 1502 - 2-Port Schnellladestation";    Selected = $true;  Container = "energy-twin-dual-port-charger" },
-    [PSCustomObject]@{ Name = "Battery";              Path = "Battery\Battery.csproj";                              Delay = 1; Color = "Blue";      Desc = "Modbus 1503 - Grossbatteriespeicher";        Selected = $true;  Container = "" },
-    [PSCustomObject]@{ Name = "PV-Simulator";         Path = "PV_Simulator\PV_Simulator\PV_Simulator.csproj";      Delay = 1; Color = "Yellow";    Desc = "Modbus 1504 - Photovoltaik-Simulator";       Selected = $true;  Container = "" },
+    [PSCustomObject]@{ Name = "Battery";              Path = "Battery\Battery.csproj";                              Delay = 1; Color = "Blue";      Desc = "Modbus 1503 - Grossbatteriespeicher";        Selected = $true;  Container = "energy-twin-battery" },
+    [PSCustomObject]@{ Name = "PV-Simulator";         Path = "PV_Simulator\PV_Simulator\PV_Simulator.csproj";      Delay = 1; Color = "Yellow";    Desc = "Modbus 1504 - Photovoltaik-Simulator";       Selected = $true;  Container = "energy-twin-pv-simulator" },
     [PSCustomObject]@{ Name = "WindTurbine";          Path = "WindTurbine_Simulator\WindTurbine_Simulator.csproj"; Delay = 1; Color = "DarkCyan";  Desc = "Modbus 1505 - Windkraft (Vestas V90)";       Selected = $true;  Container = "energy-twin-windturbine" },
-    [PSCustomObject]@{ Name = "Modbus-Gateway";       Path = "ModbusRabbitMqGateway\ModbusRabbitMqGateway.csproj";  Delay = 1; Color = "DarkYellow";Desc = "Bridge Modbus Polling <-> RabbitMQ";         Selected = $true;  Container = "" },
+    [PSCustomObject]@{ Name = "Modbus-Gateway";       Path = "ModbusRabbitMqGateway\ModbusRabbitMqGateway.csproj";  Delay = 1; Color = "DarkYellow";Desc = "Bridge Modbus Polling <-> RabbitMQ";         Selected = $true;  Container = "energy-twin-modbus-gateway" },
     [PSCustomObject]@{ Name = "RabbitMQ-Viewer";      Path = "RabbitMqViewer\RabbitMqViewer.csproj";                Delay = 1; Color = "DarkGreen"; Desc = "Spectre.Console Live-Dashboard";             Selected = $true;  Container = "" },
     [PSCustomObject]@{ Name = "Modbus-Diagnose";      Path = "ModbusDiagnoseClient\ModbusDiagnoseClient.csproj";    Delay = 0; Color = "White";     Desc = "Interaktives Modbus Test-Tool";              Selected = $false; Container = "" }
 )

@@ -6,7 +6,7 @@
 [![Modbus TCP](https://img.shields.io/badge/Modbus-TCP%20(Ports%201502--1505)-00599C?style=flat)](https://modbus.org/)
 [![Spectre.Console](https://img.shields.io/badge/UI-Spectre.Console-blue?style=flat)](https://spectreconsole.net/)
 [![Build Status](https://img.shields.io/badge/Build-0%20Errors%20%7C%20Passing-brightgreen?style=flat)](dotNET_Programmierung_2026_Aufgabe_02.slnx)
-[![Tests Passing](https://img.shields.io/badge/Tests-145%2F145%20Passing-success?style=flat)](TeamRabbitMQShared.Tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-146%2F146%20Passing-success?style=flat)](TeamRabbitMQShared.Tests/)
 
 **Energy Twin 2026** ist ein industrienahes, verteiltes Simulationssystem und ein digitaler Zwilling eines modernen Microgrids mit erneuerbaren Erzeugern, Großspeichern und DC-Ladeinfrastruktur. Entwickelt als verteilte .NET 10 Multi-Prozess-Architektur für die Lehrveranstaltung *.NET Programmierung für industrienahe Anwendungen* (Leistungsbeurteilungen **LB02** & **LB03**).
 
@@ -117,15 +117,22 @@ Die Systementwicklung wurde im Team partnerschaftlich nach klaren Modulgrenzen a
 | **`TeamRabbitMQShared.Tests`**| Testprojekt | – | 9 automatisierte Unit- und Integrationstests für Telemetrie-Mapping, Command-Handling, Routing-Keys und Weather-Push. | *Alexander Graf* |
 | **`Dual-Port-Charger.Tests`** | Testprojekt | – | 27 automatisierte Tests für Ladekurven-Interpolation, Port-Physik, Dynamic Load Balancing und Störungsmanagement. | *Alexander Graf* |
 
-### 🐳 Simulator-Container pro Person (Aufgabe 04 – Schritt 5)
+### 🐳 Vollständige Docker-Containerisierung (`docker-compose.yml`)
 
-Gemäß der Aufgabenstellung 04 betreibt jedes Teammitglied einen selbst verantworteten Simulator in einem Docker-Container und bindet diesen über das Netzwerk in die gemeinsame Simulation ein:
+Alle Dienste und Werkzeuge des Energy Twin Systems sind containerisiert und über das zentrale [`docker-compose.yml`](docker-compose.yml) orchestriert:
 
-| Teammitglied | Simulator / Dienst | Container-Name | Dockerfile | Gemappte Ports | Status & Konfiguration |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Alexander Graf** | `Dual-Port-Charger` | `energy-twin-dual-port-charger` | [Dual-Port-Charger/Dockerfile](Dual-Port-Charger/Dockerfile) | `1502:1502` (Modbus TCP) | ✅ Integriert in `docker-compose.yml`, Auto-Modus, Master- & RabbitMQ-Verbindung |
-| **Nazar Burdeinyi** | `Battery` / `Simulations-Master` | `energy-twin-simulations-master` | [Simulations-Master/Dockerfile](Simulations-Master/Dockerfile) | `1510:1510` (Master TCP) | ✅ Integriert in `docker-compose.yml`, Auto-Start-Modus |
-| **Nikolas Giesen** | `WindTurbine_Simulator` (Vestas V90) | `energy-twin-windturbine` | [WindTurbine_Simulator/Dockerfile](WindTurbine_Simulator/Dockerfile) | `1505:1505` (Modbus TCP), `6100:6100` (Weather) | ✅ Integriert in `docker-compose.yml`, Auto-Modus, Master-, Wetter- & RabbitMQ-Verbindung |
+| Dienst / Compose-Service | Container-Name | Dockerfile / Image | Gemappte Ports | Modus / Start |
+| :--- | :--- | :--- | :--- | :--- |
+| **`rabbitmq`** | `energy-twin-rabbitmq` | `rabbitmq:3.13-management-alpine` | `5672:5672`, `15672:15672` | Standard (`docker compose up -d`) |
+| **`simulations-master`** | `energy-twin-simulations-master` | [Simulations-Master/Dockerfile](Simulations-Master/Dockerfile) | `1510:1510` | Standard, `SIMULATION_MASTER_AUTO_START=true` |
+| **`weather-simulator`** | `energy-twin-weather-simulator` | [WeatherSimulator/Dockerfile](WeatherSimulator/Dockerfile) | `5005:5005` | Standard (`aspnet:10.0`), Salzburg-CSV |
+| **`dual-port-charger`** | `energy-twin-dual-port-charger` | [Dual-Port-Charger/Dockerfile](Dual-Port-Charger/Dockerfile) | `1502:1502` | Standard, Auto-Modus |
+| **`battery`** | `energy-twin-battery` | [Battery/Dockerfile](Battery/Dockerfile) | `1503:1503` | Standard, `BATTERY_AUTO_START=true` |
+| **`pv-simulator`** | `energy-twin-pv-simulator` | [PV_Simulator/Dockerfile](PV_Simulator/Dockerfile) | `1504:1504`, `6000:6000` | Standard, `PV_AUTO_START=true` & Weather-Push |
+| **`windturbine-simulator`** | `energy-twin-windturbine` | [WindTurbine_Simulator/Dockerfile](WindTurbine_Simulator/Dockerfile) | `1505:1505`, `6100:6100` | Standard, `WIND_AUTO_START=true` & Weather-Push |
+| **`modbus-rabbitmq-gateway`** | `energy-twin-modbus-gateway` | [ModbusRabbitMqGateway/Dockerfile](ModbusRabbitMqGateway/Dockerfile) | *(internes Polling)* | Standard, pollt alle 4 Feldgeräte-Container |
+| **`rabbitmq-viewer`** | `energy-twin-rabbitmq-viewer` | [RabbitMqViewer/Dockerfile](RabbitMqViewer/Dockerfile) | *(interaktive TUI)* | Profil `tools` (`docker compose --profile tools run --rm rabbitmq-viewer`) |
+| **`modbus-diagnose-client`** | `energy-twin-modbus-diagnose` | [ModbusDiagnoseClient/Dockerfile](ModbusDiagnoseClient/Dockerfile) | *(interaktive CLI)* | Profil `tools` (`docker compose --profile tools run --rm modbus-diagnose-client`) |
 
 ---
 
@@ -207,23 +214,22 @@ Alle Feldgeräte implementieren im Registerkopf das einheitliche **LB02 Holding-
 * Ein Terminal mit Unterstützung für **UTF-8 & ANSI-Farben** (Windows Terminal, Apple Terminal, iTerm2 oder VS Code Terminal)
 
 ### 2. RabbitMQ Broker & Containerisierte Simulatoren starten
-Die Container-Infrastruktur wird über das zentrale `docker-compose.yml` gestartet:
+Die gesamte Container-Infrastruktur (alle 8 Kerndienste) wird über das zentrale `docker-compose.yml` gestartet:
 ```bash
-# Gesamte Infrastruktur (RabbitMQ, Master, Charger & Windrad) starten:
-docker compose up -d
+# Alle 8 Kerndienste (RabbitMQ, Master, Wetter, Charger, Battery, PV, Windrad & Gateway) starten:
+docker compose up -d --build
 
 # Nur RabbitMQ Broker starten:
 docker compose up -d rabbitmq
 
-# Einzelne containerisierte Simulatoren starten:
-docker compose up -d dual-port-charger
-docker compose up -d windturbine-simulator
+# Interaktive Werkzeuge im Container (On-Demand über Profil 'tools'):
+docker compose --profile tools run --rm rabbitmq-viewer
+docker compose --profile tools run --rm modbus-diagnose-client
 ```
-* **Broker:** `localhost:5672`
-* **Management Web-UI:** `http://localhost:15672` (Benutzer: `guest`, Passwort: `guest`)
-* **Dual-Port Charger Modbus TCP:** `localhost:1502`
-* **WindTurbine Modbus TCP:** `localhost:1505`
-* **WindTurbine Weather Callback:** `localhost:6100`
+* **Broker:** `localhost:5672` | **Management Web-UI:** `http://localhost:15672` (`guest` / `guest`)
+* **Simulations-Master:** `localhost:1510` | **WeatherSimulator API:** `http://localhost:5005`
+* **Modbus TCP Feldgeräte:** Charger `1502`, Battery `1503`, PV `1504`, Wind `1505`
+* **Weather Callbacks:** PV `6000`, Wind `6100`
 
 ### 3. Solution kompilieren
 Kompilieren Sie alle 18 Projekte der Solution:
@@ -367,11 +373,11 @@ Alle Konsolenanwendungen sind mit dem einheitlichen `TeamConsoleShared` Theme ge
 
 ## 🧪 Automatisierte Tests & Qualitätssicherung
 
-Das Repository verfügt über 6 dedizierte Test-Suites mit insgesamt **145 automatisierten Tests**:
+Das Repository verfügt über 6 dedizierte Test-Suites mit insgesamt **146 automatisierten Tests**:
 
 | Test-Suite | Tests | Schwerpunkt |
 | :--- | :---: | :--- |
-| **`TeamRabbitMQShared.Tests`** | 15/15 ✅ | Telemetrie-Mapping, Command-DTOs, Routing-Keys, Weather-Push, `SimulationLoggingConfig` & Modbus-Port-Fallback |
+| **`TeamRabbitMQShared.Tests`** | 16/16 ✅ | Telemetrie-Mapping, Command-DTOs, Routing-Keys, Weather-Push, `SimulationLoggingConfig` & Modbus-Port-Fallback |
 | **`Dual-Port-Charger.Tests`** | 27/27 ✅ | Ladekurven-Interpolation, Port-Physik, Dynamic Load Balancing & Störungsmanagement |
 | **`Battery.Tests`** | 34/34 ✅ | Batteriemodell, Hardware-Grenzwerte, AutoScenario & SimulationHistory |
 | **`WindTurbine_Simulator.Tests`** | 35/35 ✅ | Aerodynamikmodell, Pitch/RPM, Energieberechnung & Master-Client-Protokoll |

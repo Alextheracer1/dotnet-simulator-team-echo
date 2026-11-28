@@ -247,6 +247,22 @@ Optionale Tags bei Relevanz:
 - **Test:** `bash -n scripts/start-all.sh` erfolgreich; Clean-Build der Solution (`0 Fehler`); `TeamRabbitMQShared.Tests` (`15/15 PASSED` inkl. beider neuer Modbus-Port-Fallback-Tests), `Dual-Port-Charger.Tests` (`27/27`), `Battery.Tests` (`34/34`), `WindTurbine_Simulator.Tests` (`35/35`).
 - **Comment:** Durch die Kombination aus Docker-Container-Erkennung in den Startup-Skripten und automatischem `+10`-Modbus-Port-Fallback in `FieldDeviceModbusServer` lassen sich lokale Simulatoren nun konfliktfrei parallel zu laufenden Docker-Containern starten.
 
+### Vollständige Docker-Containerisierung der übrigen Programme (`docker-compose.yml`)
+- **Done:** Alle noch fehlenden ausführbaren Anwendungen des Energy Twin Systems containerisiert und container-tauglich gemacht:
+  - Neue Multi-Stage .NET 10 Dockerfiles erstellt für `WeatherSimulator` (`aspnet:10.0`, HTTP `5005`), `Battery` (Modbus `1503`), `PV_Simulator` (Modbus `1504`, Weather-Callback `6000`), `ModbusRabbitMqGateway` sowie die beiden On-Demand-Werkzeuge `RabbitMqViewer` und `ModbusDiagnoseClient`.
+  - Container-Networking & Headless-Betrieb umgesetzt:
+    - `TeamShared/Weather/WeatherCallbackReceiver.cs`: Konfigurierbarer `WEATHER_CALLBACK_HOST` (z. B. `pv-simulator` / `windturbine-simulator`) und direkter `IPAddress.Any`-Bind über `TcpListener` im Container-Betrieb.
+    - `PV_Simulator/PV_Simulator/ConsoleApp/ConsoleInput.cs`: Headless-Auto-Start über `PV_AUTO_START=true` / `DOTNET_RUNNING_IN_CONTAINER=true` mit konfigurierbaren Env-Vars (`PV_NOMINAL_POWER_KWP`, `PV_INVERTER_POWER_KW`, `PV_DEVICE_ID`), ohne lokale interaktive Prompts zu verändern.
+    - `Battery`: Optionaler Auto-Modus beim Start über `BATTERY_AUTO_START=true` / `DOTNET_RUNNING_IN_CONTAINER=true`.
+    - `ModbusRabbitMqGateway/GatewayConfiguration.cs`: Konfigurierbare Ziel-Hosts/Ports über `CHARGER_MODBUS_HOST`, `BATTERY_MODBUS_HOST`, `PV_MODBUS_HOST`, `WIND_MODBUS_HOST` (Fallback lokal: `127.0.0.1`).
+  - `docker-compose.yml` um alle 4 neuen Backend-Dienste (`weather-simulator`, `battery`, `pv-simulator`, `modbus-rabbitmq-gateway`) sowie `rabbitmq-viewer` und `modbus-diagnose-client` unter `profiles: ["tools"]` erweitert; `windturbine-simulator` auf `http://weather-simulator:5005` umgestellt.
+  - `scripts/start-all.sh` und `scripts/start-all.ps1` um Docker-Container-Erkennung für alle 7 Backend-Container erweitert.
+  - Neuer Unit-Test `WeatherCallbackReceiver_ResolveCallbackUrl_SupportsContainerHostname` in `TeamRabbitMQShared.Tests/WeatherIntegrationTests.cs`; Dokumentation (`README.md`, `PROJECT_CONTEXT.md`, `Battery/README.md`, `PV_Simulator/README.md`, `WindTurbine_Simulator/README.md`) aktualisiert.
+- **KI:** Google Gemini via Antigravity Assistant. Analyse der Container-Networking-Anforderungen (Callback-Hostnamen, Headless-Prompts, Kestrel-Bindung, Gateway-Hosts), Erstellung aller 6 Dockerfiles, Orchestrierung in `docker-compose.yml` sowie Test- und Dokumentationsabgleich.
+- **Artefact:** `WeatherSimulator/Dockerfile`, `Battery/Dockerfile`, `PV_Simulator/Dockerfile`, `ModbusRabbitMqGateway/Dockerfile`, `RabbitMqViewer/Dockerfile`, `ModbusDiagnoseClient/Dockerfile`, `WindTurbine_Simulator/Dockerfile`, `docker-compose.yml`, `TeamShared/Weather/WeatherCallbackReceiver.cs`, `PV_Simulator/PV_Simulator/ConsoleApp/ConsoleInput.cs`, `Battery/Simulation/SimulationOptions.cs`, `Battery/Program.cs`, `Battery/Simulation/BatterySimulator.cs`, `ModbusRabbitMqGateway/GatewayConfiguration.cs`, `scripts/start-all.sh`, `scripts/start-all.ps1`, `TeamRabbitMQShared.Tests/WeatherIntegrationTests.cs`, `TeamRabbitMQShared.Tests/Program.cs`, `README.md`, `PROJECT_CONTEXT.md`, `Battery/README.md`, `PV_Simulator/README.md`, `WindTurbine_Simulator/README.md`, `docs/development-journal/Alexander-Graf.md`.
+- **Test:** Clean-Build aller 18 Projekte (`0 Fehler`), `TeamRabbitMQShared.Tests` (`16/16 PASSED`), `Battery.Tests` (`34/34 PASSED`), `bash -n scripts/start-all.sh` sowie Syntaxprüfung der `docker-compose.yml`.
+- **Comment:** Mit `docker compose up -d --build` lässt sich nun das komplette verteilte Energy-Twin-System inklusive Wetterdienst, aller vier Feldgeräte und Gateway reproduzierbar starten, während `RabbitMqViewer` und `ModbusDiagnoseClient` gezielt über `docker compose --profile tools run --rm <service>` interaktiv gestartet werden können.
+
 
 
 

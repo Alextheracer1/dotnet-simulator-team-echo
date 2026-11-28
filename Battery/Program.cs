@@ -20,7 +20,9 @@ namespace Battery
                 StartTime = DateTime.Today,
                 Duration = SimulationOptions.DefaultDuration,
                 CsvPath = SimulationLoggingConfig.ResolveCsvLogPath("battery", "battery-run.csv"),
-                ModbusPort = GetPortFromEnvironment("BATTERY_MODBUS_PORT", SimulationOptions.DefaultModbusPort)
+                ModbusPort = GetPortFromEnvironment("BATTERY_MODBUS_PORT", SimulationOptions.DefaultModbusPort),
+                AutoStart = string.Equals(Environment.GetEnvironmentVariable("BATTERY_AUTO_START"), "true", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true", StringComparison.OrdinalIgnoreCase)
             };
 
             using var cancellationTokenSource = new CancellationTokenSource();

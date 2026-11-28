@@ -49,3 +49,10 @@ Um einen realistischen und gut beobachtbaren Simulationslauf zu testen, empfehle
 * **Ausfallwahrscheinlichkeit:** `2` (% pro Stunde)
 * **Simulationsschritt:** `5` (Minuten) - *Bietet eine flüssige Balken-Animation.*
 * **Wetter-Zufallsseed:** `42` (Für einen reproduzierbaren Verlauf)
+
+## Docker-Containerisierung
+Ein Multi-Stage Dockerfile liegt unter `PV_Simulator/Dockerfile` und ist als Dienst `pv-simulator` im zentralen `docker-compose.yml` eingebunden:
+```bash
+docker compose up -d --build pv-simulator
+```
+Im Container startet der Simulator über `PV_AUTO_START=true` (oder `DOTNET_RUNNING_IN_CONTAINER=true`) headless mit konfigurierbaren Standardwerten (`PV_NOMINAL_POWER_KWP=10`, `PV_INVERTER_POWER_KW=8`, `PV_DEVICE_ID=PV-FH-01`), exponiert Modbus TCP (`1504`) sowie den Weather-Callback (`6000` mit `WEATHER_CALLBACK_HOST=pv-simulator`) und verbindet sich mit `simulations-master`, `weather-simulator` und `rabbitmq`.

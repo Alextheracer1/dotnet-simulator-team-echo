@@ -67,6 +67,7 @@ public sealed class BatterySimulator
         options.Validate();
         _options = options;
         _activeModbusPort = options.ModbusPort;
+        _mode = options.AutoStart ? ControlMode.Auto : ControlMode.Manual;
         _currentSimulationTime = options.StartTime;
         _deviceLoads = AssignSocketNumbers(options.DeviceLoads);
         _simulationMasterClient = simulationMasterClient;

@@ -85,3 +85,13 @@ To try different settings, edit the `SimulationOptions` initializer in `Program.
 ## Output
 
 CSV logging is disabled by default so running the simulator does not create folders automatically. When enabled via `SIMULATION_CSV_LOGGING=true` (or `SIMULATION_LOG_DIR=<dir>`), the simulator overwrites `<base>/battery/battery-run.csv` on startup, creating the output directory and writing a fresh header. Rows are written for the initial state and each simulation step; buffered rows are flushed every three virtual hours and when the run ends. Timestamps include seconds, and previous runs are not preserved.
+
+## Docker
+
+A multi-stage Dockerfile is provided at `Battery/Dockerfile` and integrated as the `battery` service in the root `docker-compose.yml`:
+
+```bash
+docker compose up -d --build battery
+```
+
+In containers (`BATTERY_AUTO_START=true` / `DOTNET_RUNNING_IN_CONTAINER=true`), the simulator starts directly in **Auto** mode, exposes Modbus TCP on port `1503`, and connects to `simulations-master:1510` and `rabbitmq:5672`.

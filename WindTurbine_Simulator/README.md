@@ -95,6 +95,7 @@ docker run -d \
 | `WIND_MODBUS_PORT` | `1505` | TCP-Port des internen Modbus TCP-Servers |
 | `WIND_MODBUS_UNIT_ID`| `1` | Modbus Unit-Identifier (Standard: 1) |
 | `WIND_WEATHER_PORT` | `6100` | Lokaler Port für HTTP-Wetter-Push-Callbacks |
+| `WEATHER_CALLBACK_HOST` | `windturbine-simulator` (Compose) / `127.0.0.1` | Hostname für die Registrierung der Callback-URL beim `WeatherSimulator` |
 | `WEATHER_SIMULATOR_URL` | `http://weather-simulator:5005` | Basis-URL des zentralen Wetterdienstes |
 | `SIMULATION_MASTER_HOST` | `simulations-master` / `host.docker.internal` | Hostname/IP des zentralen `Simulations-Master` |
 | `SIMULATION_MASTER_PORT` | `1510` | TCP-Port des `Simulations-Master` |

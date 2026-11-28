@@ -66,12 +66,12 @@ PROJECT_SELECTED=(1 1 1 1 1 1 1 1 0)
 # Zugehörige Docker-Containernamen (falls im Container aktiv, standardmäßig abwählen)
 PROJECT_CONTAINERS=(
     "energy-twin-simulations-master"
-    ""
+    "energy-twin-weather-simulator"
     "energy-twin-dual-port-charger"
-    ""
-    ""
+    "energy-twin-battery"
+    "energy-twin-pv-simulator"
     "energy-twin-windturbine"
-    ""
+    "energy-twin-modbus-gateway"
     ""
     ""
 )

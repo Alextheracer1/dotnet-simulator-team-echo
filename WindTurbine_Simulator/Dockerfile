@@ -38,9 +38,10 @@ COPY --from=build /app/publish .
 # Standard environment variables
 ENV DOTNET_RUNNING_IN_CONTAINER=true \
     WIND_AUTO_START=true \
-    SIMULATION_MASTER_HOST=host.docker.internal \
+    SIMULATION_MASTER_HOST=simulations-master \
     SIMULATION_MASTER_PORT=1510 \
-    WEATHER_SIMULATOR_URL=http://host.docker.internal:5005 \
+    WEATHER_SIMULATOR_URL=http://weather-simulator:5005 \
+    WEATHER_CALLBACK_HOST=windturbine-simulator \
     RABBITMQ_HOST=rabbitmq \
     RABBITMQ_PORT=5672 \
     RABBITMQ_USER=guest \

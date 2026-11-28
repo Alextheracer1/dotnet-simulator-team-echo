@@ -19,6 +19,7 @@ public sealed class SimulationOptions
     public string? CsvPath { get; init; } = null;
     public int ModbusPort { get; init; } = DefaultModbusPort;
     public byte ModbusUnitId { get; init; } = 1;
+    public bool AutoStart { get; init; } = false;
     public IReadOnlyList<DeviceLoad> DeviceLoads { get; init; } = Array.Empty<DeviceLoad>();
     public double TotalDeviceDemandKW => DeviceLoads.Sum(device => device.PowerDemandKW);
 

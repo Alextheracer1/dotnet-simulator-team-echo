@@ -32,6 +32,24 @@ services:
       SIMULATION_MASTER_TIME_STEP: ${SIMULATION_MASTER_TIME_STEP:-1h}
       SIMULATION_MASTER_AUTO_START: ${SIMULATION_MASTER_AUTO_START:-true}
 
+  weather-simulator:
+    build:
+      context: .
+      dockerfile: WeatherSimulator/Dockerfile
+    container_name: energy-twin-weather-simulator
+    restart: unless-stopped
+    ports:
+      - "${WEATHER_SIMULATOR_PORT:-5005}:5005"
+    environment:
+      - ASPNETCORE_URLS=http://+:5005
+      - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
+      - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
+    depends_on:
+      simulations-master:
+        condition: service_started
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
   dual-port-charger:
     build:
       context: .
@@ -47,11 +65,70 @@ services:
       - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
       - SIMULATION_CSV_LOGGING=${SIMULATION_CSV_LOGGING:-false}
     ports:
-      - "1502:1502"
+      - "${CHARGER_MODBUS_PORT:-1502}:1502"
     depends_on:
       rabbitmq:
         condition: service_healthy
       simulations-master:
+        condition: service_started
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  battery:
+    build:
+      context: .
+      dockerfile: Battery/Dockerfile
+    container_name: energy-twin-battery
+    restart: unless-stopped
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+      - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
+      - RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
+      - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
+      - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
+      - BATTERY_AUTO_START=${BATTERY_AUTO_START:-true}
+      - BATTERY_MODBUS_PORT=1503
+      - SIMULATION_CSV_LOGGING=${SIMULATION_CSV_LOGGING:-false}
+    ports:
+      - "${BATTERY_MODBUS_PORT:-1503}:1503"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      simulations-master:
+        condition: service_started
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  pv-simulator:
+    build:
+      context: .
+      dockerfile: PV_Simulator/Dockerfile
+    container_name: energy-twin-pv-simulator
+    restart: unless-stopped
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+      - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
+      - RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
+      - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
+      - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
+      - WEATHER_SIMULATOR_URL=${WEATHER_SIMULATOR_URL:-http://weather-simulator:5005}
+      - WEATHER_CALLBACK_HOST=pv-simulator
+      - PV_AUTO_START=${PV_AUTO_START:-true}
+      - PV_NOMINAL_POWER_KWP=${PV_NOMINAL_POWER_KWP:-10}
+      - PV_INVERTER_POWER_KW=${PV_INVERTER_POWER_KW:-8}
+      - PV_MODBUS_PORT=1504
+      - SIMULATION_CSV_LOGGING=${SIMULATION_CSV_LOGGING:-false}
+    ports:
+      - "${PV_MODBUS_PORT:-1504}:1504"
+      - "${PV_WEATHER_PORT:-6000}:6000"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      simulations-master:
+        condition: service_started
+      weather-simulator:
         condition: service_started
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -71,7 +148,8 @@ services:
       - RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
       - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
       - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
-      - WEATHER_SIMULATOR_URL=${WEATHER_SIMULATOR_URL:-http://host.docker.internal:5005}
+      - WEATHER_SIMULATOR_URL=${WEATHER_SIMULATOR_URL:-http://weather-simulator:5005}
+      - WEATHER_CALLBACK_HOST=windturbine-simulator
       - WIND_AUTO_START=${WIND_AUTO_START:-true}
       - WIND_MODBUS_PORT=1505
       - WIND_MODBUS_UNIT_ID=1
@@ -84,6 +162,70 @@ services:
         condition: service_healthy
       simulations-master:
         condition: service_started
+      weather-simulator:
+        condition: service_started
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  modbus-rabbitmq-gateway:
+    build:
+      context: .
+      dockerfile: ModbusRabbitMqGateway/Dockerfile
+    container_name: energy-twin-modbus-gateway
+    restart: unless-stopped
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+      - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
+      - RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
+      - CHARGER_MODBUS_HOST=${CHARGER_MODBUS_HOST:-dual-port-charger}
+      - CHARGER_MODBUS_PORT=1502
+      - BATTERY_MODBUS_HOST=${BATTERY_MODBUS_HOST:-battery}
+      - BATTERY_MODBUS_PORT=1503
+      - PV_MODBUS_HOST=${PV_MODBUS_HOST:-pv-simulator}
+      - PV_MODBUS_PORT=1504
+      - WIND_MODBUS_HOST=${WIND_MODBUS_HOST:-windturbine-simulator}
+      - WIND_MODBUS_PORT=1505
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      dual-port-charger:
+        condition: service_started
+      battery:
+        condition: service_started
+      pv-simulator:
+        condition: service_started
+      windturbine-simulator:
+        condition: service_started
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # Interaktive Werkzeuge (On-Demand über: docker compose --profile tools run --rm <service>)
+  rabbitmq-viewer:
+    build:
+      context: .
+      dockerfile: RabbitMqViewer/Dockerfile
+    container_name: energy-twin-rabbitmq-viewer
+    profiles: ["tools"]
+    stdin_open: true
+    tty: true
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+      - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
+      - RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  modbus-diagnose-client:
+    build:
+      context: .
+      dockerfile: ModbusDiagnoseClient/Dockerfile
+    container_name: energy-twin-modbus-diagnose
+    profiles: ["tools"]
+    stdin_open: true
+    tty: true
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

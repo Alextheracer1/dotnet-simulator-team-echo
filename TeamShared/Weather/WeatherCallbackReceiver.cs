@@ -41,12 +41,25 @@ public sealed class WeatherCallbackReceiver : IAsyncDisposable
     public bool IsRegistered { get; private set; }
     public WeatherSnapshotDto? LatestSnapshot { get; private set; }
 
-    private WeatherCallbackReceiver(int port, HttpListener? httpListener, TcpListener? tcpListener)
+    private WeatherCallbackReceiver(int port, HttpListener? httpListener, TcpListener? tcpListener, string callbackHost)
     {
         BoundPort = port;
         _httpListener = httpListener;
         _tcpListener = tcpListener;
-        CallbackUrl = $"http://127.0.0.1:{port}/weather/";
+        CallbackUrl = ResolveCallbackUrl(port, callbackHost);
+    }
+
+    public static string ResolveCallbackUrl(int port, string? callbackHost = null)
+    {
+        var effectiveHost = string.IsNullOrWhiteSpace(callbackHost)
+            ? Environment.GetEnvironmentVariable("WEATHER_CALLBACK_HOST")
+            : callbackHost;
+
+        effectiveHost = string.IsNullOrWhiteSpace(effectiveHost)
+            ? "127.0.0.1"
+            : effectiveHost.Trim();
+
+        return $"http://{effectiveHost}:{port}/weather/";
     }
 
     /// <summary>
@@ -54,39 +67,49 @@ public sealed class WeatherCallbackReceiver : IAsyncDisposable
     /// </summary>
     public static async Task<WeatherCallbackReceiver> StartAsync(int startPort, string deviceType, CancellationToken cancellationToken = default)
     {
+        var configuredHost = Environment.GetEnvironmentVariable("WEATHER_CALLBACK_HOST");
+        var callbackHost = string.IsNullOrWhiteSpace(configuredHost) ? "127.0.0.1" : configuredHost.Trim();
+        var runningInContainer = string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true", StringComparison.OrdinalIgnoreCase);
+        var requireExternalBind = runningInContainer
+            || (!callbackHost.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
+                && !callbackHost.Equals("localhost", StringComparison.OrdinalIgnoreCase));
+
         for (int port = startPort; port < startPort + 50; port++)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Versuch 1: Standard HttpListener
-            try
+            // Versuch 1: Standard HttpListener (nur bei lokalem Loopback-Betrieb; in Docker direkt IPAddress.Any via TcpListener nutzen)
+            if (!requireExternalBind)
             {
-                var httpListener = new HttpListener();
-                httpListener.Prefixes.Add($"http://127.0.0.1:{port}/weather/");
-                httpListener.Prefixes.Add($"http://localhost:{port}/weather/");
-                httpListener.Start();
+                try
+                {
+                    var httpListener = new HttpListener();
+                    httpListener.Prefixes.Add($"http://127.0.0.1:{port}/weather/");
+                    httpListener.Prefixes.Add($"http://localhost:{port}/weather/");
+                    httpListener.Start();
 
-                var receiver = new WeatherCallbackReceiver(port, httpListener, null);
-                receiver.StartLoop();
-                return receiver;
-            }
-            catch (HttpListenerException)
-            {
-                // Port belegt oder fehlende URL-ACL Rechte auf Windows -> versuche Fallback auf TcpListener
-            }
-            catch (SocketException)
-            {
-                // Port belegt
-                continue;
+                    var receiver = new WeatherCallbackReceiver(port, httpListener, null, callbackHost);
+                    receiver.StartLoop();
+                    return receiver;
+                }
+                catch (HttpListenerException)
+                {
+                    // Port belegt oder fehlende URL-ACL Rechte auf Windows -> versuche Fallback auf TcpListener
+                }
+                catch (SocketException)
+                {
+                    // Port belegt
+                    continue;
+                }
             }
 
-            // Versuch 2: Leichtgewichtiger Managed TcpListener (ohne URL-ACL Berechtigungsprobleme)
+            // Versuch 2: Leichtgewichtiger Managed TcpListener (bindet IPAddress.Any – ideal für Container & Fallback ohne URL-ACL)
             try
             {
                 var tcpListener = new TcpListener(IPAddress.Any, port);
                 tcpListener.Start();
 
-                var receiver = new WeatherCallbackReceiver(port, null, tcpListener);
+                var receiver = new WeatherCallbackReceiver(port, null, tcpListener, callbackHost);
                 receiver.StartLoop();
                 return receiver;
             }
