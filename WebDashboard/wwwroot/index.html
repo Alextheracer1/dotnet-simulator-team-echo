@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Energy Twin 2026 — Control &amp; Telemetry Dashboard</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-mark" aria-hidden="true">⚡</div>
+        <div>
+          <div class="brand-title">Energy Twin 2026</div>
+          <div class="brand-subtitle">Team Echo · Distributed Grid &amp; Container Orchestrator</div>
+        </div>
+      </div>
+
+      <div class="topbar-clock" id="masterClockBar">
+        <div class="clock-group">
+          <span class="clock-label">VIRTUAL TIME</span>
+          <span class="clock-value" id="hdrVirtualTime">—</span>
+        </div>
+        <div class="clock-divider"></div>
+        <div class="clock-group">
+          <span class="clock-label">STEP</span>
+          <span class="clock-step" id="hdrTimeStep">—</span>
+        </div>
+        <button class="btn btn-sm btn-primary" id="hdrMasterToggle" title="Pause or Resume Simulation Master">
+          <span id="hdrMasterToggleLabel">Pause</span>
+        </button>
+      </div>
+
+      <div class="topbar-status" id="connectionPills">
+        <span class="pill pill-muted" id="pillSignalR"><span class="dot"></span>Live</span>
+        <span class="pill pill-muted" id="pillRabbit"><span class="dot"></span>RabbitMQ</span>
+        <span class="pill pill-muted" id="pillMaster"><span class="dot"></span>Master</span>
+        <span class="pill pill-muted" id="pillWeather"><span class="dot"></span>Weather</span>
+        <span class="pill pill-muted" id="pillDocker"><span class="dot"></span>Docker</span>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav class="nav-tabs" role="tablist">
+      <button class="nav-tab active" data-tab="overview" role="tab" aria-selected="true">
+        Overview
+      </button>
+      <button class="nav-tab" data-tab="simulators" role="tab" aria-selected="false">
+        Simulators &amp; Controls
+      </button>
+      <button class="nav-tab" data-tab="containers" role="tab" aria-selected="false">
+        Core Containers <span class="tab-badge" id="badgeCoreCount">0/9</span>
+      </button>
+      <button class="nav-tab" data-tab="tools" role="tab" aria-selected="false">
+        Tools <span class="tab-badge" id="badgeToolsCount">0/2</span>
+      </button>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <!-- TAB 1: OVERVIEW -->
+      <section class="tab-panel active" id="tab-overview">
+        <!-- KPI Summary Row -->
+        <div class="kpi-grid">
+          <div class="kpi-card kpi-gen">
+            <div class="kpi-header">
+              <span class="kpi-label">Total Generation</span>
+              <span class="kpi-tag">PV + Wind</span>
+            </div>
+            <div class="kpi-value" id="kpiTotalGen">0.00 <span class="unit">kW</span></div>
+            <div class="kpi-sub" id="kpiGenBreakdown">PV 0.00 kW · Wind 0.00 kW</div>
+          </div>
+
+          <div class="kpi-card kpi-load">
+            <div class="kpi-header">
+              <span class="kpi-label">Charger Load</span>
+              <span class="kpi-tag">Dual-Port DC</span>
+            </div>
+            <div class="kpi-value" id="kpiChargerLoad">0.00 <span class="unit">kW</span></div>
+            <div class="kpi-sub" id="kpiChargerSub">Cumulative 0.00 kWh</div>
+          </div>
+
+          <div class="kpi-card kpi-battery">
+            <div class="kpi-header">
+              <span class="kpi-label">Battery Storage</span>
+              <span class="kpi-tag" id="kpiBatteryMode">Idle</span>
+            </div>
+            <div class="kpi-value" id="kpiBatteryPower">0.00 <span class="unit">kW</span></div>
+            <div class="kpi-sub" id="kpiBatterySoc">SOC —</div>
+          </div>
+
+          <div class="kpi-card kpi-net">
+            <div class="kpi-header">
+              <span class="kpi-label">Net Grid Balance</span>
+              <span class="kpi-tag" id="kpiNetTag">Balanced</span>
+            </div>
+            <div class="kpi-value" id="kpiNetGrid">0.00 <span class="unit">kW</span></div>
+            <div class="kpi-sub" id="kpiNetSub">Gen − Load − Battery</div>
+          </div>
+        </div>
+
+        <!-- Power Chart & System Summary -->
+        <div class="overview-split">
+          <div class="panel chart-panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Live Power Flow (kW)</h2>
+                <p class="panel-subtitle">Real-time rolling window across generation, load, storage &amp; net grid balance</p>
+              </div>
+              <div class="chart-legend" id="chartLegend">
+                <button class="legend-item active" data-series="pv"><span class="swatch swatch-pv"></span>PV</button>
+                <button class="legend-item active" data-series="wind"><span class="swatch swatch-wind"></span>Wind</button>
+                <button class="legend-item active" data-series="charger"><span class="swatch swatch-charger"></span>Charger</button>
+                <button class="legend-item active" data-series="battery"><span class="swatch swatch-battery"></span>Battery</button>
+                <button class="legend-item active" data-series="net"><span class="swatch swatch-net"></span>Net Grid</button>
+              </div>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="powerChart"></canvas>
+              <div class="chart-tooltip hidden" id="chartTooltip"></div>
+            </div>
+          </div>
+
+          <div class="panel activity-panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">System Activity</h2>
+                <p class="panel-subtitle" id="msgCounterSubtitle">0 telemetry msgs · 0 commands sent</p>
+              </div>
+            </div>
+            <div class="activity-list" id="activityList">
+              <div class="empty-hint">Waiting for events…</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact Simulator Cards -->
+        <div class="section-header">
+          <h2 class="section-title">Live Simulators</h2>
+          <button class="btn btn-sm btn-ghost" data-jump-tab="simulators">Open Full Controls →</button>
+        </div>
+        <div class="overview-devices-grid" id="overviewDevicesGrid"></div>
+
+        <!-- Compact Core Container Status -->
+        <div class="section-header">
+          <h2 class="section-title">Core Docker Stack</h2>
+          <div class="section-actions">
+            <button class="btn btn-sm btn-success" id="ovBtnStartAll">Start All Core</button>
+            <button class="btn btn-sm btn-danger" id="ovBtnStopSims">Stop Simulators</button>
+            <button class="btn btn-sm btn-ghost" data-jump-tab="containers">Manage Containers →</button>
+          </div>
+        </div>
+        <div class="mini-containers-grid" id="overviewContainersGrid"></div>
+      </section>
+
+      <!-- TAB 2: SIMULATORS & CONTROLS -->
+      <section class="tab-panel" id="tab-simulators">
+        <!-- Infrastructure Row: Master + Weather -->
+        <div class="sim-infra-grid">
+          <div class="panel" id="masterControlPanel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">⏱️ Simulations-Master</h2>
+                <p class="panel-subtitle">Central virtual clock &amp; time-step barrier (TCP 1510 · RabbitMQ control)</p>
+              </div>
+              <span class="status-badge badge-muted" id="masterStateBadge">Offline</span>
+            </div>
+            <div class="metric-row-4" id="masterMetrics"></div>
+            <div class="control-block">
+              <div class="control-label">Clock Control (via RabbitMQ)</div>
+              <div class="btn-group">
+                <button class="btn btn-sm btn-success" data-master-cmd="Start">▶ Start</button>
+                <button class="btn btn-sm btn-warning" data-master-cmd="Pause">⏸ Pause</button>
+                <button class="btn btn-sm btn-primary" data-master-cmd="Resume">⏯ Resume</button>
+                <button class="btn btn-sm btn-ghost" data-master-cmd="StepDown">− Step</button>
+                <button class="btn btn-sm btn-ghost" data-master-cmd="StepUp">+ Step</button>
+              </div>
+              <div class="control-label" style="margin-top: 0.75rem;">Time-Step Preset</div>
+              <div class="step-pills" id="masterStepPills"></div>
+            </div>
+          </div>
+
+          <div class="panel" id="weatherDetailPanel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">🌤️ Weather Simulator</h2>
+                <p class="panel-subtitle">Salzburg CSV dataset &amp; HTTP callback push service (Port 5005)</p>
+              </div>
+              <span class="status-badge badge-muted" id="weatherStateBadge">Offline</span>
+            </div>
+            <div class="metric-row-3" id="weatherMetrics"></div>
+            <div class="weather-clients-box">
+              <div class="control-label">Registered Push Clients</div>
+              <div id="weatherClientsList" class="chip-list">
+                <span class="empty-hint">No clients registered</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Field Device Simulators -->
+        <div class="sim-devices-grid" id="simulatorControlGrid"></div>
+      </section>
+
+      <!-- TAB 3: CORE CONTAINERS -->
+      <section class="tab-panel" id="tab-containers">
+        <div class="toolbar-card">
+          <div>
+            <h2 class="panel-title">Core Docker Containers (Energy Twin Stack)</h2>
+            <p class="panel-subtitle" id="dockerBannerStatus">Checking Docker Engine socket…</p>
+          </div>
+          <div class="toolbar-actions">
+            <button class="btn btn-success" id="btnStartAllCore">▶ Start All Core</button>
+            <button class="btn btn-danger" id="btnStopAllSims">⏹ Stop Simulators</button>
+            <button class="btn btn-ghost" id="btnRefreshContainers">↻ Refresh</button>
+          </div>
+        </div>
+        <div class="containers-grid" id="coreContainersGrid"></div>
+      </section>
+
+      <!-- TAB 4: TOOLS -->
+      <section class="tab-panel" id="tab-tools">
+        <div class="toolbar-card">
+          <div>
+            <h2 class="panel-title">On-Demand Tools &amp; Diagnostics</h2>
+            <p class="panel-subtitle">Interactive CLI containers defined under <code>profiles: ["tools"]</code> plus broker management</p>
+          </div>
+          <div class="toolbar-actions">
+            <a class="btn btn-primary" href="http://localhost:15672" target="_blank" rel="noopener noreferrer">
+              🐇 Open RabbitMQ UI (:15672)
+            </a>
+            <a class="btn btn-ghost" href="http://localhost:5005" target="_blank" rel="noopener noreferrer">
+              🌤️ Weather API (:5005)
+            </a>
+          </div>
+        </div>
+
+        <div class="containers-grid" id="toolContainersGrid"></div>
+
+        <div class="panel" style="margin-top: 1.25rem;">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Quick CLI Launch Commands</h2>
+              <p class="panel-subtitle">Tools containers are interactive TTY utilities — launch them in a terminal when needed</p>
+            </div>
+          </div>
+          <div class="cli-commands-grid">
+            <div class="cli-cmd-card">
+              <div class="cli-cmd-title">RabbitMQ Live Telemetry CLI Viewer</div>
+              <div class="cli-cmd-row">
+                <code>docker compose --profile tools run --rm rabbitmq-viewer</code>
+                <button class="btn btn-xs btn-ghost" data-copy="docker compose --profile tools run --rm rabbitmq-viewer">Copy</button>
+              </div>
+            </div>
+            <div class="cli-cmd-card">
+              <div class="cli-cmd-title">Modbus Interactive Diagnose Client</div>
+              <div class="cli-cmd-row">
+                <code>docker compose --profile tools run --rm modbus-diagnose-client</code>
+                <button class="btn btn-xs btn-ghost" data-copy="docker compose --profile tools run --rm modbus-diagnose-client">Copy</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Container Logs Modal -->
+  <div class="modal-backdrop hidden" id="logsModal" role="dialog" aria-modal="true" aria-labelledby="logsModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title" id="logsModalTitle">Container Logs</h3>
+          <div class="modal-subtitle" id="logsModalSubtitle">—</div>
+        </div>
+        <div class="modal-controls">
+          <input type="text" id="logsFilterInput" class="input input-sm" placeholder="Filter logs…" />
+          <select id="logsTailSelect" class="input input-sm">
+            <option value="100">Last 100</option>
+            <option value="200" selected>Last 200</option>
+            <option value="500">Last 500</option>
+          </select>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="logsAutoRefresh" checked /> Auto
+          </label>
+          <button class="btn btn-sm btn-ghost" id="logsRefreshBtn">↻</button>
+          <button class="btn btn-sm btn-ghost" id="logsCloseBtn">✕</button>
+        </div>
+      </div>
+      <pre class="logs-output" id="logsOutput">Loading logs…</pre>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
