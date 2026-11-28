@@ -32,9 +32,6 @@ RUN dotnet publish Dual-Port-Charger.csproj -c Release -o /app/publish --no-rest
 FROM mcr.microsoft.com/dotnet/runtime:10.0 AS runtime
 WORKDIR /app
 
-# Ensure directory for simulation logs exists
-RUN mkdir -p /app/logs
-
 # Copy published application from build stage
 COPY --from=build /app/publish .
 
@@ -44,7 +41,8 @@ ENV SIMULATION_MASTER_HOST=host.docker.internal \
     RABBITMQ_HOST=rabbitmq \
     RABBITMQ_PORT=5672 \
     RABBITMQ_USER=guest \
-    RABBITMQ_PASS=guest
+    RABBITMQ_PASS=guest \
+    SIMULATION_CSV_LOGGING=false
 
 # Expose Modbus TCP Server Port (LB02 standard for Dual-Port Charger)
 EXPOSE 1502

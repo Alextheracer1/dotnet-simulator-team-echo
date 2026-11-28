@@ -6,7 +6,7 @@
 [![Modbus TCP](https://img.shields.io/badge/Modbus-TCP%20(Ports%201502--1505)-00599C?style=flat)](https://modbus.org/)
 [![Spectre.Console](https://img.shields.io/badge/UI-Spectre.Console-blue?style=flat)](https://spectreconsole.net/)
 [![Build Status](https://img.shields.io/badge/Build-0%20Errors%20%7C%20Passing-brightgreen?style=flat)](dotNET_Programmierung_2026_Aufgabe_02.slnx)
-[![Tests Passing](https://img.shields.io/badge/Tests-36%2F36%20Passing-success?style=flat)](TeamRabbitMQShared.Tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-146%2F146%20Passing-success?style=flat)](TeamRabbitMQShared.Tests/)
 
 **Energy Twin 2026** ist ein industrienahes, verteiltes Simulationssystem und ein digitaler Zwilling eines modernen Microgrids mit erneuerbaren Erzeugern, Großspeichern und DC-Ladeinfrastruktur. Entwickelt als verteilte .NET 10 Multi-Prozess-Architektur für die Lehrveranstaltung *.NET Programmierung für industrienahe Anwendungen* (Leistungsbeurteilungen **LB02** & **LB03**).
 
@@ -117,15 +117,22 @@ Die Systementwicklung wurde im Team partnerschaftlich nach klaren Modulgrenzen a
 | **`TeamRabbitMQShared.Tests`**| Testprojekt | – | 9 automatisierte Unit- und Integrationstests für Telemetrie-Mapping, Command-Handling, Routing-Keys und Weather-Push. | *Alexander Graf* |
 | **`Dual-Port-Charger.Tests`** | Testprojekt | – | 27 automatisierte Tests für Ladekurven-Interpolation, Port-Physik, Dynamic Load Balancing und Störungsmanagement. | *Alexander Graf* |
 
-### 🐳 Simulator-Container pro Person (Aufgabe 04 – Schritt 5)
+### 🐳 Vollständige Docker-Containerisierung (`docker-compose.yml`)
 
-Gemäß der Aufgabenstellung 04 betreibt jedes Teammitglied einen selbst verantworteten Simulator in einem Docker-Container und bindet diesen über das Netzwerk in die gemeinsame Simulation ein:
+Alle Dienste und Werkzeuge des Energy Twin Systems sind containerisiert und über das zentrale [`docker-compose.yml`](docker-compose.yml) orchestriert:
 
-| Teammitglied | Simulator / Dienst | Container-Name | Dockerfile | Gemappte Ports | Status & Konfiguration |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Alexander Graf** | `Dual-Port-Charger` | `energy-twin-dual-port-charger` | [Dual-Port-Charger/Dockerfile](Dual-Port-Charger/Dockerfile) | `1502:1502` (Modbus TCP) | ✅ Integriert in `docker-compose.yml`, Auto-Modus, Master- & RabbitMQ-Verbindung |
-| **Nazar Burdeinyi** | `Battery` / `Simulations-Master` | `energy-twin-simulations-master` | [Simulations-Master/Dockerfile](Simulations-Master/Dockerfile) | `1510:1510` (Master TCP) | ✅ Integriert in `docker-compose.yml`, Auto-Start-Modus |
-| **Nikolas Giesen** | `WindTurbine_Simulator` (Vestas V90) | `energy-twin-windturbine` | [WindTurbine_Simulator/Dockerfile](WindTurbine_Simulator/Dockerfile) | `1505:1505` (Modbus TCP), `6100:6100` (Weather) | ✅ Integriert in `docker-compose.yml`, Auto-Modus, Master-, Wetter- & RabbitMQ-Verbindung |
+| Dienst / Compose-Service | Container-Name | Dockerfile / Image | Gemappte Ports | Modus / Start |
+| :--- | :--- | :--- | :--- | :--- |
+| **`rabbitmq`** | `energy-twin-rabbitmq` | `rabbitmq:3.13-management-alpine` | `5672:5672`, `15672:15672` | Standard (`docker compose up -d`) |
+| **`simulations-master`** | `energy-twin-simulations-master` | [Simulations-Master/Dockerfile](Simulations-Master/Dockerfile) | `1510:1510` | Standard, `SIMULATION_MASTER_AUTO_START=true` |
+| **`weather-simulator`** | `energy-twin-weather-simulator` | [WeatherSimulator/Dockerfile](WeatherSimulator/Dockerfile) | `5005:5005` | Standard (`aspnet:10.0`), Salzburg-CSV |
+| **`dual-port-charger`** | `energy-twin-dual-port-charger` | [Dual-Port-Charger/Dockerfile](Dual-Port-Charger/Dockerfile) | `1502:1502` | Standard, Auto-Modus |
+| **`battery`** | `energy-twin-battery` | [Battery/Dockerfile](Battery/Dockerfile) | `1503:1503` | Standard, `BATTERY_AUTO_START=true` |
+| **`pv-simulator`** | `energy-twin-pv-simulator` | [PV_Simulator/Dockerfile](PV_Simulator/Dockerfile) | `1504:1504`, `6000:6000` | Standard, `PV_AUTO_START=true` & Weather-Push |
+| **`windturbine-simulator`** | `energy-twin-windturbine` | [WindTurbine_Simulator/Dockerfile](WindTurbine_Simulator/Dockerfile) | `1505:1505`, `6100:6100` | Standard, `WIND_AUTO_START=true` & Weather-Push |
+| **`modbus-rabbitmq-gateway`** | `energy-twin-modbus-gateway` | [ModbusRabbitMqGateway/Dockerfile](ModbusRabbitMqGateway/Dockerfile) | *(internes Polling)* | Standard, pollt alle 4 Feldgeräte-Container |
+| **`rabbitmq-viewer`** | `energy-twin-rabbitmq-viewer` | [RabbitMqViewer/Dockerfile](RabbitMqViewer/Dockerfile) | *(interaktive TUI)* | Profil `tools` (`docker compose --profile tools run --rm rabbitmq-viewer`) |
+| **`modbus-diagnose-client`** | `energy-twin-modbus-diagnose` | [ModbusDiagnoseClient/Dockerfile](ModbusDiagnoseClient/Dockerfile) | *(interaktive CLI)* | Profil `tools` (`docker compose --profile tools run --rm modbus-diagnose-client`) |
 
 ---
 
@@ -207,26 +214,25 @@ Alle Feldgeräte implementieren im Registerkopf das einheitliche **LB02 Holding-
 * Ein Terminal mit Unterstützung für **UTF-8 & ANSI-Farben** (Windows Terminal, Apple Terminal, iTerm2 oder VS Code Terminal)
 
 ### 2. RabbitMQ Broker & Containerisierte Simulatoren starten
-Die Container-Infrastruktur wird über das zentrale `docker-compose.yml` gestartet:
+Die gesamte Container-Infrastruktur (alle 8 Kerndienste) wird über das zentrale `docker-compose.yml` gestartet:
 ```bash
-# Gesamte Infrastruktur (RabbitMQ, Master, Charger & Windrad) starten:
-docker compose up -d
+# Alle 8 Kerndienste (RabbitMQ, Master, Wetter, Charger, Battery, PV, Windrad & Gateway) starten:
+docker compose up -d --build
 
 # Nur RabbitMQ Broker starten:
 docker compose up -d rabbitmq
 
-# Einzelne containerisierte Simulatoren starten:
-docker compose up -d dual-port-charger
-docker compose up -d windturbine-simulator
+# Interaktive Werkzeuge im Container (On-Demand über Profil 'tools'):
+docker compose --profile tools run --rm rabbitmq-viewer
+docker compose --profile tools run --rm modbus-diagnose-client
 ```
-* **Broker:** `localhost:5672`
-* **Management Web-UI:** `http://localhost:15672` (Benutzer: `guest`, Passwort: `guest`)
-* **Dual-Port Charger Modbus TCP:** `localhost:1502`
-* **WindTurbine Modbus TCP:** `localhost:1505`
-* **WindTurbine Weather Callback:** `localhost:6100`
+* **Broker:** `localhost:5672` | **Management Web-UI:** `http://localhost:15672` (`guest` / `guest`)
+* **Simulations-Master:** `localhost:1510` | **WeatherSimulator API:** `http://localhost:5005`
+* **Modbus TCP Feldgeräte:** Charger `1502`, Battery `1503`, PV `1504`, Wind `1505`
+* **Weather Callbacks:** PV `6000`, Wind `6100`
 
 ### 3. Solution kompilieren
-Kompilieren Sie alle 14 Projekte der Solution:
+Kompilieren Sie alle 18 Projekte der Solution:
 
 ```bash
 # Unter macOS / Linux (mit IPC-Schutz und festem CLI-Home):
@@ -342,60 +348,49 @@ Alle Konsolenanwendungen sind mit dem einheitlichen `TeamConsoleShared` Theme ge
 | | `1` / `2` | Auto an Ladepunkt 1 bzw. 2 verbinden / trennen |
 | | `↑` / `↓` | Ladeleistung im Manuell-Modus in 5-kW-Schritten anpassen |
 | | `F` / `R` | Störung simulieren (`Fault`) / Störung beheben (`Reset`) |
+| | `Q` / `X` | Simulator beenden |
 | **Battery** | `A` / `M` | Automatisches Tagesprofil / Manuelle Laststeuerung aktivieren |
 | | `D` / `C` | Entlade-Verbraucher anstecken / Manuelle Ladevorgabe setzen |
 | | `+` / `-` | Lade-/Entladeleistung um 1 kW erhöhen/verringern |
 | | `F` / `R` | Batteriespeicher-Fehler simulieren / zurücksetzen |
-| **PV Simulator** | `P` / `A` | Pause umschalten / Wetter-Automatik aktivieren |
+| | `Q` | Simulator beenden |
+| **PV Simulator** | `A` | Wetter-Automatik aktivieren |
 | | `F` / `S` / `R`| Wechselrichter-Ausfall / Schnee-Bedeckung / Regen ein- bzw. ausschalten |
 | | `C` / `T` | Wolkenbedeckung bzw. Temperatur auswählen (danach mit `+`/`-` justieren) |
+| | `Q` / `Ctrl+C` | Simulator beenden |
+| **WindTurbine Simulator** | `F` / `R` | Störung simulieren / zurücksetzen |
+| | `Q` / `Ctrl+C` | Simulator beenden |
 | **ModbusRabbitMqGateway**| `P` | Modbus-Polling pausieren / fortsetzen |
 | | `Q` / `X` | Gateway beenden |
-| **RabbitMqViewer** | `C` | Ereignis- und Telemetrie-Log leeren |
-| | `Q` | Viewer beenden |
+| **RabbitMqViewer** | `C` / `R` | Test-Befehl senden / Geräteliste leeren |
+| | `Q` / `X` | Viewer beenden |
 | **WeatherSimulator** | `R` / `Q` | Dashboard manuell aktualisieren / Dienst beenden |
+
+> [!NOTE]
+> **Optionales CSV-Logging (Opt-in):** Alle Feldgeräte-Simulatoren erzeugen im Standardbetrieb keine lokalen Log- oder Datenordner. Um CSV-Protokolle einheitlich nach `logs/<simulator>/<datei>.csv` zu schreiben, setzen Sie `SIMULATION_CSV_LOGGING=true` (oder ein eigenes Basisverzeichnis über `SIMULATION_LOG_DIR=<Pfad>`).
 
 ---
 
 ## 🧪 Automatisierte Tests & Qualitätssicherung
 
-Das Repository verfügt über zwei dedizierte Test-Suites mit insgesamt **36 automatisierten Tests**:
+Das Repository verfügt über 6 dedizierte Test-Suites mit insgesamt **146 automatisierten Tests**:
 
-### 1. Dual-Port-Charger Test-Suite (27 Tests)
-Überprüft Ladekurven aller Fahrzeugmodelle, lineare Interpolation, Port-Verhalten, Störungsmanagement und Dynamic Load Balancing:
+| Test-Suite | Tests | Schwerpunkt |
+| :--- | :---: | :--- |
+| **`TeamRabbitMQShared.Tests`** | 16/16 ✅ | Telemetrie-Mapping, Command-DTOs, Routing-Keys, Weather-Push, `SimulationLoggingConfig` & Modbus-Port-Fallback |
+| **`Dual-Port-Charger.Tests`** | 27/27 ✅ | Ladekurven-Interpolation, Port-Physik, Dynamic Load Balancing & Störungsmanagement |
+| **`Battery.Tests`** | 34/34 ✅ | Batteriemodell, Hardware-Grenzwerte, AutoScenario & SimulationHistory |
+| **`WindTurbine_Simulator.Tests`** | 35/35 ✅ | Aerodynamikmodell, Pitch/RPM, Energieberechnung & Master-Client-Protokoll |
+| **`Simulations-Master.Tests`** | 26/26 ✅ | Virtuelle Uhr, TCP-Server, Zeitschritt-Barriere & Server-/Client-Integration |
+| **`WeatherSimulator.IntegrationTests`** | 8/8 ✅ | Echte HTTP-Kestrel-Endpunkte (`/health`, `/api/weather`, `/api/weather/register`) |
+
 ```bash
-DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --project Dual-Port-Charger.Tests/Dual-Port-Charger.Tests.csproj
-```
-```text
-=================================================================
-       Dual-Port-Charger xUnit Test Suite (Team Echo)            
-=================================================================
-[1] Fahrzeugmodelle & Ladekurven (EVModel / EVModelCatalog):      7/7  PASSED ✅
-[2] Ladephysik & Port-Logik (ChargingPoint):                      9/9  PASSED ✅
-[3] Dynamisches Lastmanagement & Station (Device):               11/11 PASSED ✅
-=================================================================
-  Ergebnis: Alle 27/27 Tests erfolgreich bestanden! 🎉
-=================================================================
-```
-
-### 2. RabbitMQ & Weather Integrations-Tests (9 Tests)
-Überprüft DTO-Serialisierung, Routing-Key-Generatoren, Register-Mappings von Modbus zu RabbitMQ für PV & Wind sowie HTTP-Callback-Wetter-Push:
-```bash
-DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --project TeamRabbitMQShared.Tests/TeamRabbitMQShared.Tests.csproj
-```
-```text
-=== Running TeamRabbitMQShared & Weather Integration Tests ===
-[TEST] DeviceTelemetryMessage_SerializationAndDeserialization... PASSED ✅
-[TEST] DeviceCommandMessage_FactoryMethods...                   PASSED ✅
-[TEST] RabbitMqConfiguration_RoutingKeyBuilders...              PASSED ✅
-[TEST] ModbusTelemetryMapper_FromRegisters...                   PASSED ✅
-[TEST] ModbusTelemetryMapper_FromRegisters_MapsPvSpecific...    PASSED ✅
-[TEST] ModbusTelemetryMapper_FromRegisters_MapsWindSpecific...  PASSED ✅
-[TEST] WeatherSnapshotDto_SerializationAndDeserialization...    PASSED ✅
-[TEST] DeviceWeatherRegistration_SerializationAndDeserial...    PASSED ✅
-[TEST] WeatherCallbackReceiver_ReceivesAndMatchesSnapshot...     PASSED ✅
-
-All 9/9 Unit & Integration Tests Passed Successfully! 🎉
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project TeamRabbitMQShared.Tests/TeamRabbitMQShared.Tests.csproj
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project Dual-Port-Charger.Tests/Dual-Port-Charger.Tests.csproj
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project Battery.Tests/Battery.Tests.csproj
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WindTurbine_Simulator.Tests/WindTurbine_Simulator.Tests.csproj
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project Simulations-Master.Tests/Simulations-Master.Tests.csproj
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WeatherSimulator.IntegrationTests/WeatherSimulator.IntegrationTests.csproj
 ```
 
 ---
@@ -404,7 +399,7 @@ All 9/9 Unit & Integration Tests Passed Successfully! 🎉
 
 ```text
 .
-├── dotNET_Programmierung_2026_Aufgabe_02.slnx  # .NET 10 Solution mit allen 14 Projekten
+├── dotNET_Programmierung_2026_Aufgabe_02.slnx  # .NET 10 Solution mit allen 18 Projekten
 ├── docker-compose.yml                          # RabbitMQ Broker Setup (Ports 5672, 15672)
 ├── nuget.config                                # Vorkonfigurierte deterministische Package-Quellen
 ├── AGENTS.md                                   # Onboarding- & Entwickler-Richtlinien für LLM/Entwickler

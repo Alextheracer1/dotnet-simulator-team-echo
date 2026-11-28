@@ -57,16 +57,40 @@ try
     var modbusPort = GetModbusPort();
     using var modbusServer = new PvModbusService(modbusPort, 1);
     modbusServer.Start();
-    AnsiConsole.MarkupLine($"[grey62][[Modbus]][/] Server lauscht auf Port [bold cyan]{modbusPort}[/] (Unit ID: [bold cyan]1[/])");
+    if (modbusServer.UsedFallbackPort)
+    {
+        AnsiConsole.MarkupLine($"[bold yellow][[Modbus]][/] Port [bold]{modbusServer.RequestedPort}[/] belegt (z. B. Docker) — lauscht auf Fallback-Port [bold cyan]{modbusServer.Port}[/] (Unit ID: [bold cyan]1[/])");
+    }
+    else
+    {
+        AnsiConsole.MarkupLine($"[grey62][[Modbus]][/] Server lauscht auf Port [bold cyan]{modbusServer.Port}[/] (Unit ID: [bold cyan]1[/])");
+    }
 
     var rabbitConfig = RabbitMqConfiguration.CreateDefault();
     await using var rabbitPublisher = new RabbitMqPublisher(rabbitConfig);
     await using var rabbitConsumer = new RabbitMqConsumer(rabbitConfig);
     AnsiConsole.MarkupLine($"[grey62][[RabbitMQ]][/] Initialisiere Broker-Anbindung auf [bold cyan]{rabbitConfig.HostName}:{rabbitConfig.Port}[/]...");
 
-    AnsiConsole.MarkupLine("[grey62]CSV-Protokoll:[/] [dim grey]Deaktiviert[/]");
-    await runner.RunAsync(engine, location, array, inverter, settings, csvLogger: null, masterClient, weatherReceiver, modbusServer, rabbitPublisher, rabbitConsumer);
-    AnsiConsole.MarkupLine("[bold green]Simulation abgeschlossen.[/]");
+    var csvPath = SimulationLoggingConfig.ResolveCsvLogPath("pv-simulator", $"pv-{array.DeviceId}.csv");
+    await using var csvLogger = csvPath is not null ? new CsvSimulationLogger(csvPath, array, inverter) : null;
+    AnsiConsole.MarkupLine(csvLogger is not null
+        ? $"[grey62]CSV-Protokoll:[/] [bold cyan]{Markup.Escape(csvLogger.FilePath)}[/]"
+        : "[grey62]CSV-Protokoll:[/] [dim grey]Deaktiviert (Opt-in via SIMULATION_CSV_LOGGING=true)[/]");
+
+    using var cancellationTokenSource = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, eventArgs) =>
+    {
+        eventArgs.Cancel = true;
+        cancellationTokenSource.Cancel();
+    };
+
+    SimulationTheme.MarkScreenDirty();
+    await runner.RunAsync(engine, location, array, inverter, settings, csvLogger, masterClient, weatherReceiver, modbusServer, rabbitPublisher, rabbitConsumer, cancellationTokenSource.Token);
+    AnsiConsole.MarkupLine("\n[bold green]Simulation abgeschlossen.[/]");
+}
+catch (OperationCanceledException)
+{
+    AnsiConsole.MarkupLine("\n[bold yellow]Simulation wurde abgebrochen.[/]");
 }
 catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException or ArgumentException)
 {

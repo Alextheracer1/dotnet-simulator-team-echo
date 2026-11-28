@@ -78,7 +78,7 @@ Das System basiert auf vier klar voneinander abgegrenzten Kommunikationsmechanis
 
 | Modul / Ordner | Projekt-Typ | Port / Endpunkt | Hauptaufgabe |
 | :--- | :--- | :--- | :--- |
-| **`TeamShared`** | Class Library | – | Modbus-Wrapper (`FieldDeviceModbusServer`), `CommonRegisterMap`, Master-Protokoll & `ITimeMasterClient`. |
+| **`TeamShared`** | Class Library | – | Modbus-Wrapper (`FieldDeviceModbusServer`), `CommonRegisterMap`, Master-Protokoll (`ITimeMasterClient`), Weather-Push und Opt-in CSV-Logging (`SimulationLoggingConfig`). |
 | **`TeamConsoleShared`** | Class Library | – | Wiederverwendbare Spectre.Console UI-Komponenten (`SimulationDashboard`, `StatusBadge`, `GaugeBar`, `LiveSimulationView`). |
 | **`TeamRabbitMQShared`** | Class Library | – | Wiederverwendbare Bibliothek für RabbitMQ Publisher, Consumer, Konfiguration und DTOs. |
 | **`TeamRabbitMQShared.Tests`**| Unit Tests | – | Automatisierte Tests für RabbitMQ-DTOs und Mapper (xUnit). |
@@ -248,7 +248,10 @@ Als KI-Agent in diesem Projekt musst du folgende Regeln strikt beachten:
    * Register 1–12 sind heilig. Änderungen an Holding-Registern müssen dem LB02-Standard entsprechen.
 4. **Wetter-Push & Master-Synchronisation:**
    * Erst lokale Berechnungen für den Zeitschritt abschließen, dann das `Acknowledgement` an den Simulations-Master senden.
-5. **Entwicklungsjournal pflegen:**
+5. **Opt-in CSV-Logging & Einheitliche Console UI:**
+   * CSV-Logging ist standardmäßig deaktiviert und wird ausschließlich über `TeamShared.Simulation.SimulationLoggingConfig` (`SIMULATION_CSV_LOGGING=true` oder `SIMULATION_LOG_DIR=<Pfad>`) aktiviert — keine hartkodierten `logs/`-, `data/`- oder `exports/`-Pfade anlegen.
+   * Alle Live-Konsolenapplikationen müssen `SimulationDashboard` (`TeamConsoleShared`) mit `TickDuration`, `WithNotice(...)` und `GaugeBar.AdaptiveBarWidth(...)` verwenden. Während laufender Dashboards keine rohen `Console.WriteLine`- oder ungeschützten `Console.Error.WriteLine`-Ausgaben schreiben.
+6. **Entwicklungsjournal pflegen:**
    * Nach relevanten Code-Änderungen das jeweilige studentische Entwicklungsjournal nach dem Schema aus dem `development-journal`-Skill fortschreiben.
 
 ---

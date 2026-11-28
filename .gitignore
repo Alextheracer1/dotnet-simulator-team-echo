@@ -480,3 +480,9 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Energy Twin runtime simulation outputs & accidental macOS SDK artifacts
+/data/
+/exports/
+/Library/
+

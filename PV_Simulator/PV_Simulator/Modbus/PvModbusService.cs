@@ -26,13 +26,13 @@ public sealed class PvModbusService : IDisposable
     private short _operatingState = 2; // 2 = Running
     private short _errorCode = 0;
 
-    public int Port { get; }
-    public byte UnitId { get; }
+    public int RequestedPort => _server.RequestedPort;
+    public int Port => _server.BoundPort;
+    public byte UnitId => _server.UnitId;
+    public bool UsedFallbackPort => _server.UsedFallbackPort;
 
     public PvModbusService(int port = 1504, byte unitId = 1)
     {
-        Port = port;
-        UnitId = unitId;
         _server = new FieldDeviceModbusServer(port, unitId);
     }
 

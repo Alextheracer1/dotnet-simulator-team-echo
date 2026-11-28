@@ -63,6 +63,32 @@ PROJECT_DELAYS=(3 2 1 1 1 1 1 0 0)
 # Standardauswahl: Module 1-8 aktiv (1), Diagnoseclient optional inaktiv (0)
 PROJECT_SELECTED=(1 1 1 1 1 1 1 1 0)
 
+# Zugehörige Docker-Containernamen (falls im Container aktiv, standardmäßig abwählen)
+PROJECT_CONTAINERS=(
+    "energy-twin-simulations-master"
+    "energy-twin-weather-simulator"
+    "energy-twin-dual-port-charger"
+    "energy-twin-battery"
+    "energy-twin-pv-simulator"
+    "energy-twin-windturbine"
+    "energy-twin-modbus-gateway"
+    ""
+    ""
+)
+
+if command -v docker >/dev/null 2>&1; then
+    RUNNING_CONTAINERS=$(docker ps --format '{{.Names}}' 2>/dev/null || true)
+    if [ -n "$RUNNING_CONTAINERS" ]; then
+        for i in "${!PROJECT_CONTAINERS[@]}"; do
+            cname="${PROJECT_CONTAINERS[$i]}"
+            if [ -n "$cname" ] && printf '%s\n' "$RUNNING_CONTAINERS" | grep -qx "$cname"; then
+                PROJECT_SELECTED[$i]=0
+                PROJECT_DESCS[$i]="${PROJECT_DESCS[$i]} - läuft in Docker"
+            fi
+        done
+    fi
+fi
+
 # 1. Argumente verarbeiten
 START_ALL_IMMEDIATELY=false
 for arg in "$@"; do

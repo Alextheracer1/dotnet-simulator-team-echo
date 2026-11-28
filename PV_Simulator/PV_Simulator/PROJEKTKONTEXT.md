@@ -26,7 +26,7 @@ Eine digitale Zwillingssimulation einer PV-Anlage als .NET-10-Konsolenanwendung.
 - Der Startdialog bietet Standardwerte oder manuelle Eingabe. Manuelle Eingaben können pro Feld durch Enter den Default übernehmen.
 - Nach Wahl des Profils wird verpflichtend ein Simulationsdatum gewählt: manuelle Datumseingabe oder ein saisonaler Stichtag (20.03. Frühling, 21.06. Sommer, 22.09. Herbst, 21.12. Winter; jeweils aktuelles Jahr). Die Simulation startet immer um 00:00 Uhr Ortszeit.
 - Nach Profil- und Datumsauswahl werden Standort, Anlagen-/Wechselrichterparameter, Datum/Startzeit, Zeitschritt, Zeitraffer und Wetter-Seed gemeinsam als finale Konfiguration vor dem Simulationsstart angezeigt.
-- Jeder Simulationsschritt wird in eine automatisch benannte CSV-Datei im Verzeichnis `exports` geschrieben. Für deutsches Excel nutzt die CSV Semikolon als Spaltentrennzeichen, `de-DE`-Zahlenformat mit Dezimalkomma sowie getrennte Spalten `Date` (`dd.MM.yyyy`) und `Time` (`HH:mm:ss`). Enthalten sind unter anderem Leistung/Nennleistung, Energie in kWh, Wetterwerte sowie manuelle Schnee-, Override- und Störungsflags.
+- CSV-Logging ist standardmäßig deaktiviert und kann per Opt-in über `SIMULATION_CSV_LOGGING=true` (`logs/pv-simulator/pv-<deviceId>.csv`) oder `SIMULATION_LOG_DIR=<Pfad>` aktiviert werden. Für deutsches Excel nutzt die CSV Semikolon als Spaltentrennzeichen, `de-DE`-Zahlenformat mit Dezimalkomma sowie getrennte Spalten `Date` (`dd.MM.yyyy`) und `Time` (`HH:mm:ss`). Enthalten sind unter anderem Leistung/Nennleistung, Energie in kWh, Wetterwerte sowie manuelle Schnee-, Override- und Störungsflags.
 
 ### Standardwerte
 

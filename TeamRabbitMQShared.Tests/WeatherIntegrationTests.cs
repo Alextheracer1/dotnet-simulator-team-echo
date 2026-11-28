@@ -90,4 +90,12 @@ public class WeatherIntegrationTests
         Assert.Equal(21.0, received.TemperatureC);
         Assert.Equal(7.2, received.WindSpeedMps);
     }
+
+    [Fact]
+    public void WeatherCallbackReceiver_ResolveCallbackUrl_SupportsContainerHostname()
+    {
+        Assert.Equal("http://127.0.0.1:6000/weather/", WeatherCallbackReceiver.ResolveCallbackUrl(6000, null));
+        Assert.Equal("http://pv-simulator:6000/weather/", WeatherCallbackReceiver.ResolveCallbackUrl(6000, "pv-simulator"));
+        Assert.Equal("http://windturbine-simulator:6100/weather/", WeatherCallbackReceiver.ResolveCallbackUrl(6100, " windturbine-simulator "));
+    }
 }

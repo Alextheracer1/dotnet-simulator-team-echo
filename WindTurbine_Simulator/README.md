@@ -84,7 +84,6 @@ docker run -d \
   -e SIMULATION_MASTER_HOST=host.docker.internal \
   -e SIMULATION_MASTER_PORT=1510 \
   -e WEATHER_SIMULATOR_URL=http://host.docker.internal:5005 \
-  -v "$(pwd)/logs/wind:/app/logs" \
   windturbine-simulator:latest
 ```
 
@@ -96,6 +95,7 @@ docker run -d \
 | `WIND_MODBUS_PORT` | `1505` | TCP-Port des internen Modbus TCP-Servers |
 | `WIND_MODBUS_UNIT_ID`| `1` | Modbus Unit-Identifier (Standard: 1) |
 | `WIND_WEATHER_PORT` | `6100` | Lokaler Port für HTTP-Wetter-Push-Callbacks |
+| `WEATHER_CALLBACK_HOST` | `windturbine-simulator` (Compose) / `127.0.0.1` | Hostname für die Registrierung der Callback-URL beim `WeatherSimulator` |
 | `WEATHER_SIMULATOR_URL` | `http://weather-simulator:5005` | Basis-URL des zentralen Wetterdienstes |
 | `SIMULATION_MASTER_HOST` | `simulations-master` / `host.docker.internal` | Hostname/IP des zentralen `Simulations-Master` |
 | `SIMULATION_MASTER_PORT` | `1510` | TCP-Port des `Simulations-Master` |
@@ -103,6 +103,8 @@ docker run -d \
 | `RABBITMQ_PORT` | `5672` | AMQP-Port des Brokers |
 | `RABBITMQ_USER` | `guest` | Benutzername für RabbitMQ |
 | `RABBITMQ_PASS` | `guest` | Passwort für RabbitMQ |
+| `SIMULATION_CSV_LOGGING` | `false` | Aktiviert optionales CSV-Logging (`true` schreibt nach `logs/windturbine-simulator/wind-1.csv`) |
+| `SIMULATION_LOG_DIR` | *(leer)* | Optionales Basisverzeichnis für CSV-Logs (aktiviert CSV-Logging implizit) |
 
 ### Status, Logs & Überwachung
 
@@ -163,10 +165,9 @@ Steuerbefehle können asynchron an das Topic `sim.commands.wind.wind-1` (oder `s
 * **Register 12 (ResetError / Int16):** Schreiben von `1` setzt einen aktiven Fehler zurück.
 
 ### Lokale Tastatursteuerung (Außerhalb von Docker)
-Beim direkten Start auf dem Host (`dotnet run --project WindTurbine_Simulator/WindTurbine_Simulator.csproj`) steht die interaktive Konsole zur Verfügung:
-* `+` / `-`: Zeitraffer-Multiplikator dynamisch anpassen.
-* `P`: Pause / Fortsetzen der lokalen Simulation.
-* `Ctrl+C`: Geordnetes Beenden mit Freigabe aller Sockets.
+Beim direkten Start auf dem Host (`dotnet run --project WindTurbine_Simulator/WindTurbine_Simulator.csproj`) steht die interaktive Konsole zur Verfügung (Start/Pause und Schrittweite werden zentral über den `Simulations-Master` gesteuert):
+* `F` / `R`: Manuelle Störung auslösen bzw. zurücksetzen.
+* `Q` / `Ctrl+C`: Geordnetes Beenden mit Freigabe aller Sockets.
 
 ---
 

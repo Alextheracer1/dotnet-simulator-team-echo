@@ -20,9 +20,12 @@ public static class SimulationTheme
     private static readonly object _renderLock = new();
     private static int _lastWidth = -1;
     private static int _lastHeight = -1;
+    private static bool _needsFullClear = true;
 
     /// <summary>
     /// Configures console output encoding and hides the cursor if supported.
+    /// Marks the screen dirty so any startup banners or prompts written before the first
+    /// dashboard frame are cleanly cleared on initial render.
     /// </summary>
     public static void InitializeConsole()
     {
@@ -35,11 +38,24 @@ public static class SimulationTheme
                 ResetConsole();
                 _lastWidth = Console.WindowWidth;
                 _lastHeight = Console.WindowHeight;
+                _needsFullClear = true;
             }
             catch
             {
                 // Terminal environment might not support cursor visibility modification
             }
+        }
+    }
+
+    /// <summary>
+    /// Marks the screen as needing a full clear on the next dashboard frame
+    /// (for example after interactive prompts or mode transitions).
+    /// </summary>
+    public static void MarkScreenDirty()
+    {
+        lock (_renderLock)
+        {
+            _needsFullClear = true;
         }
     }
 
@@ -128,11 +144,12 @@ public static class SimulationTheme
                     int currentWidth = Console.WindowWidth;
                     int currentHeight = Console.WindowHeight;
 
-                    if (clearConsole || _lastWidth == -1 || currentWidth != _lastWidth || currentHeight != _lastHeight)
+                    if (clearConsole || _needsFullClear || _lastWidth == -1 || currentWidth != _lastWidth || currentHeight != _lastHeight)
                     {
                         ResetConsole();
                         _lastWidth = currentWidth;
                         _lastHeight = currentHeight;
+                        _needsFullClear = false;
                     }
                     else
                     {

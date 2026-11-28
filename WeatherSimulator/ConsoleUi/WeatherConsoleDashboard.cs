@@ -90,25 +90,26 @@ public sealed class WeatherConsoleDashboard
             {
                 h.Title = "🌤️ Wetter-Simulator (Digital Twin Provider)";
                 h.Subtitle = "Lokaler Wetter- & Sonnendaten-Dienst (Salzburg)";
-                h.ModbusPort = _port;
+                h.EndpointLabel = "HTTP";
+                h.Port = _port;
                 h.SimulatedTime = simTime;
                 h.TimeFormat = timePattern;
-                h.SpeedDescription = isMasterConnected ? $"{timeStep.TotalSeconds:0.##}s / Tick" : "Warte auf Master...";
+                h.TickDuration = isMasterConnected ? timeStep : null;
+                h.SpeedDescription = isMasterConnected ? null : "Warte auf Master...";
                 h.ModeBadgeMarkup = StatusBadge.Info($"HTTP :{_port}");
                 h.StatusBadgeMarkup = isMasterConnected
-                    ? StatusBadge.Custom("MASTER ONLINE", "black", "chartreuse3")
-                    : StatusBadge.Custom("MASTER OFFLINE", "black", "darkorange");
+                    ? StatusBadge.Running("BETRIEB")
+                    : StatusBadge.Warning("MASTER OFFLINE");
                 h.AccentColor = SimulationTheme.WeatherAccent;
             });
 
         if (!isMasterConnected)
         {
-            dashboard.WithAlert(
-                $"MASTER OFFLINE: Warte auf Simulation-Master ({_masterHost}:{_masterPort})",
-                "bold black on yellow");
+            dashboard.WithNotice($"MASTER OFFLINE: Warte auf Simulations-Master ({_masterHost}:{_masterPort}).");
         }
 
         // Spalte 1: Wetter & Sonnenstand (kompakt, zeilenstabil ohne Umbruch)
+        var barWidth = GaugeBar.AdaptiveBarWidth(twoColumn: true);
         var weatherMetrics = new List<MetricItem>();
         if (refWeather is not null && _primarySeries is not null)
         {
@@ -118,7 +119,7 @@ public sealed class WeatherConsoleDashboard
 
             weatherMetrics.Add(MetricItem.Text("Standort", locationText, "bold white", "📍"));
             weatherMetrics.Add(MetricItem.Number("Temperatur", refWeather.TemperatureC, "°C", refWeather.TemperatureC > 0 ? "bold gold1" : "bold deepskyblue1", "0.0", "🌡️"));
-            weatherMetrics.Add(MetricItem.MarkupValue("Bewölkung", GaugeBar.Create(refWeather.CloudCoverPercent / 100.0, 8, "grey74", "grey27", suffix: $"{refWeather.CloudCoverPercent:F0}%"), icon: "☁️"));
+            weatherMetrics.Add(MetricItem.MarkupValue("Bewölkung", GaugeBar.Create(refWeather.CloudCoverPercent / 100.0, barWidth, "grey74", "grey27", suffix: $"{refWeather.CloudCoverPercent:F0}%"), icon: "☁️"));
             weatherMetrics.Add(MetricItem.Number("Wind", refWeather.WindSpeedMps, "m/s", "bold deepskyblue1", "0.0", "💨"));
             weatherMetrics.Add(MetricItem.Number("Niederschlag", refWeather.PrecipitationMm, "mm", refWeather.PrecipitationMm > 0 ? "bold dodgerblue1" : "grey74", "0.0", "🌧️"));
             weatherMetrics.Add(MetricItem.Text("Sonnenstand", sunShort, isDay ? "bold yellow" : "dim grey", "☀️"));

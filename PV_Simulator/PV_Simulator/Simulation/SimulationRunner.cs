@@ -15,6 +15,17 @@ namespace PV_Simulator.Simulation;
 public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
 {
     private WeatherControlSelection _selectedWeatherControl;
+    private bool _quitRequested;
+    private string? _noticeMessage;
+    private DateTime _noticeExpiresAtUtc;
+
+    private string? CurrentNotice => DateTime.UtcNow <= _noticeExpiresAtUtc ? _noticeMessage : null;
+
+    private void SetNotice(string message, int seconds = 4)
+    {
+        _noticeMessage = message;
+        _noticeExpiresAtUtc = DateTime.UtcNow.AddSeconds(seconds);
+    }
 
     public async Task RunAsync(
         SimulationEngine engine,
@@ -30,6 +41,11 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
         IRabbitMqConsumer? rabbitConsumer = null,
         CancellationToken cancellationToken = default)
     {
+        if (modbusService?.UsedFallbackPort == true)
+        {
+            SetNotice($"Modbus-Port {modbusService.RequestedPort} belegt (z. B. Docker) — verwende Fallback-Port {modbusService.Port}.", seconds: 15);
+        }
+
         if (rabbitPublisher != null)
         {
             await rabbitPublisher.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -123,14 +139,19 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
                 GetSelectedWeatherControlName(),
                 timeStep,
                 rabbitPublisher?.IsConnected ?? false,
-                rabbitPublisher?.PublishedCount ?? 0);
+                rabbitPublisher?.PublishedCount ?? 0,
+                masterClient.IsConnected,
+                externalWeather is not null,
+                isRunning,
+                modbusService?.Port ?? 1504,
+                CurrentNotice);
             if (csvLogger != null)
             {
                 await csvLogger.WriteAsync(snapshot, location.Name, cancellationToken);
             }
         }
 
-        while (!settings.Duration.HasValue || elapsed < settings.Duration.Value)
+        while (!_quitRequested && (!settings.Duration.HasValue || elapsed < settings.Duration.Value))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var waitTasks = new List<Task> { fallbackTick };
@@ -203,7 +224,9 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
                     }
                     catch (IOException exception)
                     {
-                        Console.Error.WriteLine($"[Simulation Master] ACK fehlgeschlagen: {exception.Message}");
+                        if (Console.IsOutputRedirected || Console.IsErrorRedirected)
+                            Console.Error.WriteLine($"[Simulation Master] ACK fehlgeschlagen: {exception.Message}");
+                        SetNotice("Verbindung zum Simulations-Master unterbrochen — versuche Reconnect...");
                         if (connectionTask is null)
                             connectionTask = masterClient.ConnectWithRetryAsync(cancellationToken);
                     }
@@ -237,7 +260,11 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
             var key = Console.ReadKey(intercept: true).Key;
             if (key == ConsoleKey.P)
             {
-                Console.WriteLine("Pause und Fortsetzen werden vom Simulation Master gesteuert.");
+                SetNotice("Pause und Fortsetzen werden vom Simulations-Master gesteuert.");
+            }
+            else if (key == ConsoleKey.Q)
+            {
+                _quitRequested = true;
             }
             else
             {
@@ -252,25 +279,25 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
         {
             case ConsoleKey.C:
                 _selectedWeatherControl = WeatherControlSelection.CloudCover;
-                Console.WriteLine("Wolkenbedeckung ausgewÃ¤hlt; +/- Ã¤ndert sie in 10-Prozentpunkt-Schritten.");
+                SetNotice("Wolkenbedeckung ausgewählt: [+/-] ändert in 10%-Schritten.");
                 break;
             case ConsoleKey.T:
                 _selectedWeatherControl = WeatherControlSelection.Temperature;
-                Console.WriteLine("Temperatur ausgewÃ¤hlt; +/- Ã¤ndert sie in 2-Â°C-Schritten.");
+                SetNotice("Temperatur ausgewählt: [+/-] ändert in 2-°C-Schritten.");
                 break;
             case ConsoleKey.Add:
             case ConsoleKey.OemPlus:
                 if (_selectedWeatherControl == WeatherControlSelection.CloudCover)
                 {
-                    Console.WriteLine($"Wolkenbedeckung: {engine.AdjustCloudCover(1):P0}");
+                    SetNotice($"Wolkenbedeckung manuell gesetzt: {engine.AdjustCloudCover(1):P0}");
                 }
                 else if (_selectedWeatherControl == WeatherControlSelection.Temperature)
                 {
-                    Console.WriteLine($"Temperatur: {engine.AdjustTemperature(1):0.0} Â°C");
+                    SetNotice($"Temperatur manuell gesetzt: {engine.AdjustTemperature(1):0.0} °C");
                 }
                 else
                 {
-                    Console.WriteLine("Schrittweite und Tempo werden vom Simulation Master gesteuert.");
+                    SetNotice("Schrittweite und Tempo werden vom Simulations-Master gesteuert.");
                 }
 
                 break;
@@ -278,15 +305,15 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
             case ConsoleKey.OemMinus:
                 if (_selectedWeatherControl == WeatherControlSelection.CloudCover)
                 {
-                    Console.WriteLine($"Wolkenbedeckung: {engine.AdjustCloudCover(-1):P0}");
+                    SetNotice($"Wolkenbedeckung manuell gesetzt: {engine.AdjustCloudCover(-1):P0}");
                 }
                 else if (_selectedWeatherControl == WeatherControlSelection.Temperature)
                 {
-                    Console.WriteLine($"Temperatur: {engine.AdjustTemperature(-1):0.0} Â°C");
+                    SetNotice($"Temperatur manuell gesetzt: {engine.AdjustTemperature(-1):0.0} °C");
                 }
                 else
                 {
-                    Console.WriteLine("Schrittweite und Tempo werden vom Simulation Master gesteuert.");
+                    SetNotice("Schrittweite und Tempo werden vom Simulations-Master gesteuert.");
                 }
 
                 break;
@@ -294,25 +321,25 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
                 if (_selectedWeatherControl == WeatherControlSelection.CloudCover)
                 {
                     engine.ResetCloudCoverOverride();
-                    Console.WriteLine("Wolkenbedeckung folgt wieder der Automatik.");
+                    SetNotice("Wolkenbedeckung folgt wieder der Automatik.");
                     _selectedWeatherControl = WeatherControlSelection.None;
                 }
                 else if (_selectedWeatherControl == WeatherControlSelection.Temperature)
                 {
                     engine.ResetTemperatureOverride();
-                    Console.WriteLine("Temperatur folgt wieder der Automatik.");
+                    SetNotice("Temperatur folgt wieder der Automatik.");
                     _selectedWeatherControl = WeatherControlSelection.None;
                 }
 
                 break;
             case ConsoleKey.R:
-                Console.WriteLine($"Manueller Regen {(engine.ToggleManualRain() ? "aktiviert" : "deaktiviert")}.");
+                SetNotice($"Manueller Regen {(engine.ToggleManualRain() ? "aktiviert" : "deaktiviert")}.");
                 break;
             case ConsoleKey.F:
-                Console.WriteLine($"Manuelle WechselrichterstÃ¶rung {(engine.ToggleManualFault() ? "aktiviert" : "deaktiviert")}.");
+                SetNotice($"Manuelle Wechselrichterstörung {(engine.ToggleManualFault() ? "aktiviert" : "deaktiviert")}.");
                 break;
             case ConsoleKey.S:
-                Console.WriteLine($"PV-Module {(engine.ToggleSnowCover() ? "verschneit" : "schneefrei")}.");
+                SetNotice($"PV-Module {(engine.ToggleSnowCover() ? "verschneit" : "schneefrei")}.");
                 break;
         }
     }

@@ -10,6 +10,8 @@ class Program
         Console.WriteLine("=== Running TeamRabbitMQShared & Weather Integration Tests ===");
         var tests = new TelemetryAndMappingTests();
         var weatherTests = new WeatherIntegrationTests();
+        var loggingTests = new SimulationLoggingConfigTests();
+        var modbusPortTests = new ModbusPortFallbackTests();
 
         try
         {
@@ -49,7 +51,35 @@ class Program
             await weatherTests.WeatherCallbackReceiver_ReceivesAndMatchesSnapshotAsync();
             Console.WriteLine("PASSED ✅");
 
-            Console.WriteLine("\nAll 9/9 Unit & Integration Tests Passed Successfully! 🎉");
+            Console.Write("[TEST] WeatherCallbackReceiver_ResolveCallbackUrl_SupportsContainerHostname... ");
+            weatherTests.WeatherCallbackReceiver_ResolveCallbackUrl_SupportsContainerHostname();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] SimulationLoggingConfig_DisabledByDefault... ");
+            loggingTests.ResolveCsvLogPath_DisabledByDefault_ReturnsNull();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] SimulationLoggingConfig_EnabledViaFlag... ");
+            loggingTests.ResolveCsvLogPath_EnabledViaFlag_UsesUnifiedLogsDirectory();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] SimulationLoggingConfig_CustomLogDir... ");
+            loggingTests.ResolveCsvLogPath_CustomLogDir_EnablesAndUsesCustomBaseDirectory();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] SimulationLoggingConfig_ExplicitFalseOverridesCustomLogDir... ");
+            loggingTests.ResolveCsvLogPath_ExplicitFalseOverridesCustomLogDir();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] ModbusPortFallback_WhenRequestedPortFree... ");
+            modbusPortTests.FindAvailablePort_WhenRequestedPortFree_ReturnsRequestedPort();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] ModbusPortFallback_WhenRequestedPortIsOccupied... ");
+            modbusPortTests.Start_WhenRequestedPortIsOccupied_FallsBackByTenAndReportsFallback();
+            Console.WriteLine("PASSED ✅");
+
+            Console.WriteLine("\nAll 16/16 Unit & Integration Tests Passed Successfully! 🎉");
             return 0;
         }
         catch (Exception ex)

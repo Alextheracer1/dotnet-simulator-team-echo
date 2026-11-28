@@ -1,6 +1,6 @@
 # Battery Energy Storage Simulator
 
-A .NET 10 console application that simulates a battery energy storage system, connected device loads, and a repeating daily automatic schedule. It displays battery and energy-flow metrics and writes simulation samples to CSV.
+A .NET 10 console application that simulates a battery energy storage system, connected device loads, and a repeating daily automatic schedule. It displays battery and energy-flow metrics and optionally writes simulation samples to CSV when enabled via environment variables.
 
 ## Prerequisites
 
@@ -78,10 +78,20 @@ Auto mode selects from the existing device profiles at each virtual-hour boundar
 | Duration | 23:59:59 |
 | Maximum connected devices | 5 |
 | Maximum cumulative device demand | 20 kW |
-| CSV output | `data/battery-run.csv` |
+| CSV output | Disabled by default (opt-in via `SIMULATION_CSV_LOGGING=true` → `logs/battery/battery-run.csv`, or custom base path via `SIMULATION_LOG_DIR`) |
 
 To try different settings, edit the `SimulationOptions` initializer in `Program.cs`. Capacity and power settings may be reduced but cannot exceed the hardware limits. `RealTimeStepInterval` controls wall-clock pacing for local fallback only; virtual time steps are supplied by the Simulation Master when available.
 
 ## Output
 
-The simulator overwrites `data/battery-run.csv` when it starts, creating the output directory and writing a fresh header. Rows are written for the initial state and each simulation step; buffered rows are flushed every three virtual hours and when the run ends. Timestamps include seconds, and previous runs are not preserved.
+CSV logging is disabled by default so running the simulator does not create folders automatically. When enabled via `SIMULATION_CSV_LOGGING=true` (or `SIMULATION_LOG_DIR=<dir>`), the simulator overwrites `<base>/battery/battery-run.csv` on startup, creating the output directory and writing a fresh header. Rows are written for the initial state and each simulation step; buffered rows are flushed every three virtual hours and when the run ends. Timestamps include seconds, and previous runs are not preserved.
+
+## Docker
+
+A multi-stage Dockerfile is provided at `Battery/Dockerfile` and integrated as the `battery` service in the root `docker-compose.yml`:
+
+```bash
+docker compose up -d --build battery
+```
+
+In containers (`BATTERY_AUTO_START=true` / `DOTNET_RUNNING_IN_CONTAINER=true`), the simulator starts directly in **Auto** mode, exposes Modbus TCP on port `1503`, and connects to `simulations-master:1510` and `rabbitmq:5672`.

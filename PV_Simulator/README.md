@@ -21,17 +21,16 @@ Beim Programmstart kannst du zwischen zwei Profilen wählen:
 2. **Manuell (2):** Alle Parameter (Standort, Neigung, Ausfallwahrscheinlichkeiten) können individuell eingestellt werden (Drücken von `Enter` übernimmt den jeweiligen Standardwert).
 
 **Steuerung während der Laufzeit:**
-Während die Simulation läuft, kannst du die Umgebungsvariablen live über die Tastatur steuern:
-* `P` - Pausiert die Simulation (Störungs-Tasten bleiben zur Vorbereitung aktiv).
-* `+` / `-` - Steuert die Simulationsgeschwindigkeit (Zeitraffer).
-* `F` - Löst einen manuellen Wechselrichter-Ausfall aus (Leistung fällt auf 0 kW).
+Während die Simulation läuft, kannst du die Umgebungsvariablen live über die Tastatur steuern (Start/Pause und Zeitschritt werden zentral vom `Simulations-Master` vorgegeben):
+* `F` - Löst einen manuellen Wechselrichter-Ausfall aus bzw. setzt ihn zurück (Leistung fällt auf 0 kW).
 * `S` - Simuliert plötzliche Schneebedeckung der Module (starker Leistungseinbruch).
 * `R` - Aktiviert/Deaktiviert manuellen Regen.
 * `C` - Wählt Wolkenbedeckung aus (danach mit `+` / `-` in 10%-Schritten steuern).
 * `T` - Wählt Temperatur aus (danach mit `+` / `-` in 2°C-Schritten steuern).
-* `A` - Gibt die Wetterkontrolle wieder an die Zufalls-Automatik ab.
+* `A` - Gibt die Wetterkontrolle wieder an die Automatik / den Wetter-Push ab.
+* `Q` / `Ctrl+C` - Beendet den Simulator sauber.
 
-*Alle Daten werden automatisch mit Zeitstempel im Ordner `/exports` als CSV-Datei für die Auswertung (z.B. in Excel) gespeichert.*
+*CSV-Logging ist standardmäßig deaktiviert. Bei Bedarf lässt es sich per Umgebungsvariable `SIMULATION_CSV_LOGGING=true` (Ziel: `logs/pv-simulator/pv-<deviceId>.csv`) oder `SIMULATION_LOG_DIR=<Pfad>` aktivieren.*
 
 ## Modellbeschreibung
 Der Simulator berechnet die elektrische Leistung (in kW) in jedem Zeitschritt iterativ. Die Architektur trennt die Systemkomponenten physikalisch korrekt:
@@ -50,3 +49,10 @@ Um einen realistischen und gut beobachtbaren Simulationslauf zu testen, empfehle
 * **Ausfallwahrscheinlichkeit:** `2` (% pro Stunde)
 * **Simulationsschritt:** `5` (Minuten) - *Bietet eine flüssige Balken-Animation.*
 * **Wetter-Zufallsseed:** `42` (Für einen reproduzierbaren Verlauf)
+
+## Docker-Containerisierung
+Ein Multi-Stage Dockerfile liegt unter `PV_Simulator/Dockerfile` und ist als Dienst `pv-simulator` im zentralen `docker-compose.yml` eingebunden:
+```bash
+docker compose up -d --build pv-simulator
+```
+Im Container startet der Simulator über `PV_AUTO_START=true` (oder `DOTNET_RUNNING_IN_CONTAINER=true`) headless mit konfigurierbaren Standardwerten (`PV_NOMINAL_POWER_KWP=10`, `PV_INVERTER_POWER_KW=8`, `PV_DEVICE_ID=PV-FH-01`), exponiert Modbus TCP (`1504`) sowie den Weather-Callback (`6000` mit `WEATHER_CALLBACK_HOST=pv-simulator`) und verbindet sich mit `simulations-master`, `weather-simulator` und `rabbitmq`.

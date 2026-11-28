@@ -18,9 +18,23 @@ public sealed class WindTurbineSimulationRunner
     private readonly IRabbitMqConsumer? _rabbitConsumer;
     private double? _rabbitPowerLimitKw;
     private bool _isFaulted;
+    private bool _quitRequested;
+    private string? _noticeMessage;
+    private DateTime _noticeExpiresAtUtc;
 
     public bool RabbitMqConnected => _rabbitPublisher?.IsConnected ?? false;
     public long RabbitMqPublishedCount => _rabbitPublisher?.PublishedCount ?? 0;
+    public TimeSpan CurrentMasterTimeStep { get; private set; }
+    public bool WeatherPushActive { get; private set; }
+    public bool IsMasterRunning { get; private set; } = true;
+    public bool IsFaulted => _isFaulted;
+    public string? NoticeMessage => DateTime.UtcNow <= _noticeExpiresAtUtc ? _noticeMessage : null;
+
+    private void SetNotice(string message, int seconds = 4)
+    {
+        _noticeMessage = message;
+        _noticeExpiresAtUtc = DateTime.UtcNow.AddSeconds(seconds);
+    }
 
     public WindTurbineSimulationRunner(
         WindTurbineModel model,
@@ -41,6 +55,11 @@ public sealed class WindTurbineSimulationRunner
         WeatherCallbackReceiver? weatherReceiver,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        if (_modbusService.UsedFallbackPort)
+        {
+            SetNotice($"Modbus-Port {_modbusService.RequestedPort} belegt (z. B. Docker) — verwende Fallback-Port {_modbusService.Port}.", seconds: 15);
+        }
+
         if (_rabbitPublisher != null)
         {
             await _rabbitPublisher.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -59,7 +78,9 @@ public sealed class WindTurbineSimulationRunner
         var simulatedAt = ToUtcOffset(environment.VirtualTime);
         var startVirtualTime = simulatedAt;
         var masterTimeStep = environment.TimeStep > TimeSpan.Zero ? environment.TimeStep : _options.StepInterval;
+        CurrentMasterTimeStep = masterTimeStep;
         var isRunning = environment.IsRunning;
+        IsMasterRunning = isRunning;
         var elapsed = TimeSpan.Zero;
         var step = 0;
         var cumulativeEnergyKwh = 0.0;
@@ -75,6 +96,8 @@ public sealed class WindTurbineSimulationRunner
         async Task<SimulationSnapshot> AdvanceAsync(DateTimeOffset targetTime, TimeSpan timeStep, WeatherSnapshotDto? weatherSnapshot = null)
         {
             step++;
+            CurrentMasterTimeStep = timeStep;
+            WeatherPushActive = weatherSnapshot is not null;
             var windSpeedMps = weatherSnapshot != null
                 ? CalculateWindSpeedFromSnapshot(weatherSnapshot)
                 : GenerateSimulatedWindSpeedMps(targetTime);
@@ -105,8 +128,8 @@ public sealed class WindTurbineSimulationRunner
                     ActivePowerWatts = snapshot.ActivePowerKw * 1000.0,
                     CumulativeEnergyKwh = snapshot.CumulativeEnergyKwh,
                     IsOn = !_isFaulted,
-                    ModbusPort = _options.ModbusPort,
-                    ModbusUnitId = _options.ModbusUnitId
+                    ModbusPort = _modbusService.Port,
+                    ModbusUnitId = _modbusService.UnitId
                 };
                 telemetry.SetMetric("WindSpeed", snapshot.WindSpeedMps);
                 telemetry.SetMetric("RotorRpm", rotorRpm);
@@ -122,7 +145,7 @@ public sealed class WindTurbineSimulationRunner
             return snapshot;
         }
 
-        while (!_options.Duration.HasValue || elapsed < _options.Duration.Value)
+        while (!_quitRequested && (!_options.Duration.HasValue || elapsed < _options.Duration.Value))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var waitTasks = new List<Task> { controlTask, fallbackTask };
@@ -145,7 +168,9 @@ public sealed class WindTurbineSimulationRunner
                     masterTimeStep = reconnectedEnvironment.TimeStep > TimeSpan.Zero
                         ? reconnectedEnvironment.TimeStep
                         : masterTimeStep;
+                    CurrentMasterTimeStep = masterTimeStep;
                     isRunning = reconnectedEnvironment.IsRunning;
+                    IsMasterRunning = isRunning;
                 }
                 messageTask = masterClient.WaitForNextMessageAsync(cancellationToken);
                 continue;
@@ -173,11 +198,14 @@ public sealed class WindTurbineSimulationRunner
                     simulatedAt = ToUtcOffset(message.VirtualTime);
                     elapsed = Max(TimeSpan.Zero, simulatedAt - startVirtualTime);
                     masterTimeStep = message.TimeStep > TimeSpan.Zero ? message.TimeStep : masterTimeStep;
+                    CurrentMasterTimeStep = masterTimeStep;
                     isRunning = message.IsRunning;
+                    IsMasterRunning = isRunning;
                 }
                 else if (message.Type == SimulationMessageTypes.TimeStep)
                 {
                     isRunning = message.IsRunning;
+                    IsMasterRunning = isRunning;
                     var targetTime = ToUtcOffset(message.VirtualTime);
                     var timeStep = message.TimeStep > TimeSpan.Zero
                         ? message.TimeStep
@@ -186,6 +214,7 @@ public sealed class WindTurbineSimulationRunner
                         timeStep = masterTimeStep;
 
                     masterTimeStep = timeStep;
+                    CurrentMasterTimeStep = timeStep;
                     simulatedAt = targetTime;
                     elapsed = Max(TimeSpan.Zero, simulatedAt - startVirtualTime);
 
@@ -209,7 +238,9 @@ public sealed class WindTurbineSimulationRunner
                     }
                     catch (IOException exception)
                     {
-                        Console.Error.WriteLine($"[Simulation Master] ACK fehlgeschlagen: {exception.Message}");
+                        if (Console.IsOutputRedirected || Console.IsErrorRedirected)
+                            Console.Error.WriteLine($"[Simulation Master] ACK fehlgeschlagen: {exception.Message}");
+                        SetNotice("Verbindung zum Simulations-Master unterbrochen — versuche Reconnect...");
                         connectionTask ??= masterClient.ConnectWithRetryAsync(cancellationToken);
                     }
 
@@ -238,31 +269,36 @@ public sealed class WindTurbineSimulationRunner
         }
     }
 
-    private static double ReadRuntimeControls(double speedMultiplier)
+    private double ReadRuntimeControls(double speedMultiplier)
     {
         while (!Console.IsInputRedirected && Console.KeyAvailable)
         {
             var key = Console.ReadKey(intercept: true).Key;
-            if (key == ConsoleKey.P)
+            switch (key)
             {
-                Console.WriteLine("Start/Pause wird über den Simulation Master gesteuert.");
-            }
-            else
-            {
-                speedMultiplier = HandleRuntimeKey(key, speedMultiplier);
+                case ConsoleKey.P:
+                    SetNotice("Start und Pause werden vom Simulations-Master gesteuert.");
+                    break;
+                case ConsoleKey.Add:
+                case ConsoleKey.OemPlus:
+                case ConsoleKey.Subtract:
+                case ConsoleKey.OemMinus:
+                    SetNotice("Schrittweite und Tempo werden vom Simulations-Master gesteuert.");
+                    break;
+                case ConsoleKey.F:
+                    _isFaulted = true;
+                    SetNotice("Manuelle Störung aktiviert.");
+                    break;
+                case ConsoleKey.R:
+                    _isFaulted = false;
+                    SetNotice("Störung zurückgesetzt.");
+                    break;
+                case ConsoleKey.Q:
+                    _quitRequested = true;
+                    break;
             }
         }
         return speedMultiplier;
-    }
-
-    private static double HandleRuntimeKey(ConsoleKey key, double speedMultiplier)
-    {
-        return key switch
-        {
-            ConsoleKey.Add or ConsoleKey.OemPlus => Math.Min(speedMultiplier * 2, 1_000_000),
-            ConsoleKey.Subtract or ConsoleKey.OemMinus => Math.Max(speedMultiplier / 2, 0.01),
-            _ => speedMultiplier
-        };
     }
 
     private static DateTimeOffset ToUtcOffset(DateTime value) =>

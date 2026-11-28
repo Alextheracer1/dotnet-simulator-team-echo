@@ -57,6 +57,7 @@ public sealed class BatterySimulator
     private ChannelWriter<DeviceTelemetryMessage>? _rabbitTelemetryWriter;
 
     public IObservable<MeterReading> MeterUpdates => _meterUpdates;
+    private int _activeModbusPort;
     public SimulationHistory History => _history;
     public bool RabbitMqConnected => _rabbitPublisher.IsConnected;
     public long RabbitMqPublishedCount => _rabbitPublisher.PublishedCount;
@@ -65,6 +66,8 @@ public sealed class BatterySimulator
     {
         options.Validate();
         _options = options;
+        _activeModbusPort = options.ModbusPort;
+        _mode = options.AutoStart ? ControlMode.Auto : ControlMode.Manual;
         _currentSimulationTime = options.StartTime;
         _deviceLoads = AssignSocketNumbers(options.DeviceLoads);
         _simulationMasterClient = simulationMasterClient;
@@ -116,13 +119,16 @@ public sealed class BatterySimulator
 
         try
         {
-            await using var logger = new CsvSimulationLogger(_options.CsvPath);
+            await using var logger = string.IsNullOrWhiteSpace(_options.CsvPath)
+                ? null
+                : new CsvSimulationLogger(_options.CsvPath);
             var elapsed = TimeSpan.Zero;
             var simulatedTime = _currentSimulationTime;
             var meterReadings = await ReadMetersAsync(simulatedTime, cancellationToken);
             _history.RecordStateOfCharge(simulatedTime, _battery.StateOfChargePercent);
             PublishMeterReadings(meterReadings);
-            await logger.WriteAsync(simulatedTime, _battery, meterReadings, cancellationToken);
+            if (logger is not null)
+                await logger.WriteAsync(simulatedTime, _battery, meterReadings, cancellationToken);
 
             QueueRabbitTelemetry();
 
@@ -134,9 +140,15 @@ public sealed class BatterySimulator
                 setpoint => commands.Writer.TryWrite($"setpoint {setpoint.ToString(CultureInfo.InvariantCulture)}"),
                 () => commands.Writer.TryWrite("reset"));
             await modbusService.StartAsync(cancellationToken).ConfigureAwait(false);
+            _activeModbusPort = modbusService.BoundPort;
+            _dashboard.SetModbusPort(_activeModbusPort);
+            if (modbusService.UsedFallbackPort)
+            {
+                _notice = $"Modbus-Port {modbusService.RequestedPort} belegt (z. B. Docker) — verwende Fallback-Port {modbusService.BoundPort}.";
+            }
             if (Console.IsOutputRedirected)
             {
-                Console.WriteLine($"Battery Modbus TCP server listening on port {_options.ModbusPort}, unit {_options.ModbusUnitId}.");
+                Console.WriteLine($"Battery Modbus TCP server listening on port {_activeModbusPort}, unit {_options.ModbusUnitId}.");
             }
 
             Task? connectionTask = _simulationMasterClient?.ConnectWithRetryAsync(cancellationToken);
@@ -613,7 +625,7 @@ public sealed class BatterySimulator
         }
     }
 
-    private async Task ProcessMasterMessageAsync(SimulationMessage message, CsvSimulationLogger logger, CancellationToken cancellationToken)
+    private async Task ProcessMasterMessageAsync(SimulationMessage message, CsvSimulationLogger? logger, CancellationToken cancellationToken)
     {
         if (message.Type == SimulationMessageTypes.TimeReconciliation)
         {
@@ -690,7 +702,7 @@ public sealed class BatterySimulator
         await _simulationMasterClient.SendAcknowledgementAsync(message.Sequence, _currentSimulationTime, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task AdvanceBatteryToAsync(DateTime targetVirtualTime, CsvSimulationLogger logger, CancellationToken cancellationToken)
+    private async Task AdvanceBatteryToAsync(DateTime targetVirtualTime, CsvSimulationLogger? logger, CancellationToken cancellationToken)
     {
         var delta = targetVirtualTime - _currentSimulationTime;
         if (delta <= TimeSpan.Zero)
@@ -715,7 +727,8 @@ public sealed class BatterySimulator
         var meterReadings = await ReadMetersAsync(_currentSimulationTime, cancellationToken);
         PublishMeterReadings(meterReadings);
         _history.RecordStateOfCharge(_currentSimulationTime, _battery.StateOfChargePercent);
-        await logger.WriteAsync(_currentSimulationTime, _battery, meterReadings, cancellationToken);
+        if (logger is not null)
+            await logger.WriteAsync(_currentSimulationTime, _battery, meterReadings, cancellationToken);
         QueueRabbitTelemetry();
         PublishModbusSnapshot();
     }
@@ -765,7 +778,7 @@ public sealed class BatterySimulator
             ActivePowerWatts = _battery.CurrentPowerKW * 1000d,
             CumulativeEnergyKwh = _battery.ChargedEnergyKWh + _battery.DischargedEnergyKWh,
             IsOn = true,
-            ModbusPort = _options.ModbusPort,
+            ModbusPort = _activeModbusPort,
             ModbusUnitId = _options.ModbusUnitId
         };
 

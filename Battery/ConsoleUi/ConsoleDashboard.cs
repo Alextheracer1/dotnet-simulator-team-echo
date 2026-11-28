@@ -15,7 +15,7 @@ public sealed class ConsoleDashboard
 {
     private readonly object _inputLock = new();
     private string _inputBuffer = string.Empty;
-    private readonly int _modbusPort;
+    private int _modbusPort;
     private readonly byte _modbusUnitId;
 
     public ConsoleDashboard(int modbusPort = SimulationOptions.DefaultModbusPort, byte modbusUnitId = 1)
@@ -23,6 +23,8 @@ public sealed class ConsoleDashboard
         _modbusPort = modbusPort;
         _modbusUnitId = modbusUnitId;
     }
+
+    public void SetModbusPort(int port) => _modbusPort = port;
 
     public async Task ReadCommandsAsync(ChannelWriter<string> writer, CancellationToken cancellationToken)
     {
@@ -152,7 +154,7 @@ public sealed class ConsoleDashboard
                 h.ModbusPort = _modbusPort;
                 h.ModbusUnitId = _modbusUnitId;
                 h.SimulatedTime = simulatedTime;
-                h.SpeedDescription = tempoDescription;
+                h.TickDuration = tickDuration;
                 h.ModeBadgeMarkup = StatusBadge.Mode(mode == ControlMode.Auto);
                 h.StatusBadgeMarkup = battery.State == BatteryState.Fault
                     ? StatusBadge.Fault("STÖRUNG")
@@ -166,19 +168,20 @@ public sealed class ConsoleDashboard
         }
         else if (!string.IsNullOrWhiteSpace(notice) && !notice.Equals("Operating", StringComparison.OrdinalIgnoreCase))
         {
-            dashboard.WithAlert($"HINWEIS: {notice}", "bold black on yellow");
+            dashboard.WithNotice(notice);
         }
 
         var maxChargeKw = battery.MaximumChargePowerKW > 0 ? battery.MaximumChargePowerKW : BatteryModel.HardwareMaximumChargePowerKW;
         var maxDischargeKw = battery.MaximumDischargePowerKW > 0 ? battery.MaximumDischargePowerKW : BatteryModel.HardwareMaximumDischargePowerKW;
         var maxDisplayPower = Math.Max(maxChargeKw, maxDischargeKw);
+        var barWidth = GaugeBar.AdaptiveBarWidth(twoColumn: true);
 
         // Column 1: Battery storage and state
         var batteryMetrics = new List<MetricItem>
         {
-            MetricItem.MarkupValue("Ladezustand (SOC)", GaugeBar.StateOfCharge(battery.StateOfChargePercent, 12), icon: "🔋"),
+            MetricItem.MarkupValue("Ladezustand (SOC)", GaugeBar.StateOfCharge(battery.StateOfChargePercent, barWidth), icon: "🔋"),
             MetricItem.Text("Kapazität", $"{battery.StateOfChargeKWh:F3} / {battery.CapacityKWh:F3} kWh", "bold white", "📦"),
-            MetricItem.MarkupValue("Batterieleistung", GaugeBar.Power(Math.Abs(battery.CurrentPowerKW), maxDisplayPower, "kW", 12, battery.CurrentPowerKW >= 0 ? "Laden" : "Entladen"), icon: "⚡"),
+            MetricItem.MarkupValue("Batterieleistung", GaugeBar.Power(Math.Abs(battery.CurrentPowerKW), maxDisplayPower, "kW", barWidth, battery.CurrentPowerKW >= 0 ? "Laden" : "Entladen"), icon: "⚡"),
             MetricItem.Text("Betriebsstatus", battery.State.ToString(), battery.State == BatteryState.Fault ? "bold red" : "bold green3", "⚙️"),
             MetricItem.Text("Durchsatz", $"+{battery.ChargedEnergyKWh:F1} / -{battery.DischargedEnergyKWh:F1} kWh", "bold white", "🔄")
         };

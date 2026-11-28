@@ -59,6 +59,7 @@ class Program
         }, cts.Token);
 
         var running = true;
+        SimulationTheme.MarkScreenDirty();
         while (running && !cts.IsCancellationRequested)
         {
             while (!Console.IsInputRedirected && Console.KeyAvailable)
@@ -91,7 +92,7 @@ class Program
             }
         }
 
-        AnsiConsole.MarkupLine("[bold yellow]RabbitMQ Viewer beendet.[/]");
+        AnsiConsole.MarkupLine("\n[bold yellow]RabbitMQ Viewer beendet.[/]");
     }
 
     private static void RenderDashboard(RabbitMqConfiguration config, bool isConnected, long totalMessages)
@@ -102,17 +103,25 @@ class Program
             return;
         }
 
-        var header = new SimulationHeader
+        var dashboard = new SimulationDashboard()
+            .WithHeader(h =>
+            {
+                h.Title = "📡 RabbitMQ Live Telemetrie-Viewer";
+                h.Subtitle = $"Exchange: {config.ExchangeName} | Topic: sim.telemetry.#";
+                h.EndpointLabel = "AMQP";
+                h.Port = config.Port;
+                h.SpeedDescription = $"{Devices.Count} Feldgeräte online";
+                h.ModeBadgeMarkup = StatusBadge.Info($"{totalMessages} NACHRICHTEN");
+                h.StatusBadgeMarkup = isConnected
+                    ? StatusBadge.Running("BROKER ONLINE")
+                    : StatusBadge.Fault("BROKER OFFLINE");
+                h.AccentColor = SimulationTheme.ViewerAccent;
+            });
+
+        if (!isConnected)
         {
-            Title = "📡 RabbitMQ Live Telemetrie-Viewer",
-            Subtitle = $"Exchange: {config.ExchangeName} | Topic: sim.telemetry.#",
-            SpeedDescription = $"{Devices.Count} Feldgeräte online",
-            ModeBadgeMarkup = StatusBadge.Info($"{totalMessages} NACHRICHTEN"),
-            StatusBadgeMarkup = isConnected
-                ? StatusBadge.Custom("BROKER ONLINE", "black", "chartreuse3")
-                : StatusBadge.Fault("BROKER OFFLINE"),
-            AccentColor = SimulationTheme.ViewerAccent
-        };
+            dashboard.WithAlert($"BROKER OFFLINE: Keine Verbindung zu {config.HostName}:{config.Port}. Automatischer Reconnect aktiv.");
+        }
 
         var stats = new List<MetricItem>
         {
@@ -121,19 +130,12 @@ class Program
             MetricItem.Number("Empfangene Pakete", totalMessages, "", "bold white", "0", "📥"),
             MetricItem.Number("Erfasste Feldgeräte", Devices.Count, "", "bold green3", "0", "📊")
         };
-        var statsGrid = MetricGrid.Create(stats, columns: 2);
-        var statsPanel = new Panel(statsGrid)
-            .Header("[bold white]Broker- & Stream-Übersicht[/]")
-            .Border(BoxBorder.Rounded)
-            .BorderStyle(new Style(foreground: Color.Grey42))
-            .Expand();
+        dashboard.AddMetricsSection("Broker- & Stream-Übersicht", stats, columns: 2);
 
         var table = new Table()
-            .Border(TableBorder.Rounded)
-            .BorderStyle(new Style(foreground: SimulationTheme.ViewerAccent))
+            .Border(TableBorder.Simple)
+            .BorderStyle(new Style(foreground: Color.Grey35))
             .Expand();
-
-        table.Title("[bold dodgerblue2]Aktive Feldgeräte-Telemetrie (sim.telemetry.#)[/]");
 
         table.AddColumn(new TableColumn("[bold grey85]Geräte-ID[/]").Centered());
         table.AddColumn(new TableColumn("[bold grey85]Typ[/]").Centered());
@@ -161,6 +163,7 @@ class Program
         }
         else
         {
+            var barWidth = GaugeBar.AdaptiveBarWidth(twoColumn: true);
             foreach (var kvp in Devices.OrderBy(d => d.Key))
             {
                 var (tel, receivedAt, count) = kvp.Value;
@@ -177,7 +180,7 @@ class Program
                     _ => Math.Max(100.0, powerKw * 1.2)
                 };
 
-                var bar = GaugeBar.Power(powerKw, maxKw, "kW", 16);
+                var bar = GaugeBar.Power(powerKw, maxKw, "kW", barWidth);
 
                 var stateMarkup = tel.OperatingState switch
                 {
@@ -212,33 +215,25 @@ class Program
             }
         }
 
-        var logContent = string.Join("\n", RecentLogs.TakeLast(5));
-        var logPanel = new Panel(new Markup(string.IsNullOrEmpty(logContent) ? "[grey]Noch keine Ereignisse...[/]" : logContent))
-        {
-            Header = new PanelHeader("[bold grey]Live Nachrichten-Stream[/]"),
-            Border = BoxBorder.Rounded,
-            BorderStyle = new Style(foreground: Color.Grey42)
-        }.Expand();
+        dashboard.AddSection("Aktive Feldgeräte-Telemetrie (sim.telemetry.#)", table, SimulationTheme.ViewerAccent);
 
-        var keyBar = KeyBindingBar.Create(new[]
+        string logContent;
+        lock (LogLock)
         {
+            logContent = string.Join("\n", RecentLogs.TakeLast(5));
+        }
+
+        dashboard.AddSection(
+            "Live Nachrichten-Stream",
+            new Markup(string.IsNullOrEmpty(logContent) ? "[grey]Noch keine Ereignisse...[/]" : logContent));
+
+        dashboard.WithKeyBindings(
             ("C", "Test-Befehl senden"),
             ("R", "Liste leeren"),
             ("Q / X", "Beenden")
-        });
+        );
 
-        var layoutGrid = new Grid().Expand();
-        layoutGrid.AddColumn(new GridColumn());
-        layoutGrid.AddRow(header.Build());
-        layoutGrid.AddRow(statsPanel);
-        layoutGrid.AddRow(table);
-        layoutGrid.AddRow(logPanel);
-        layoutGrid.AddRow(keyBar);
-
-        SimulationTheme.PrepareFrame();
-        var maxLines = !Console.IsOutputRedirected ? Math.Max(5, Console.WindowHeight - 1) : int.MaxValue;
-        AnsiConsole.Write(new CroppedRenderable(layoutGrid, maxLines));
-        SimulationTheme.EndFrame();
+        dashboard.Render();
     }
 
     private static async Task SendTestCommandAsync(IRabbitMqPublisher publisher, CancellationToken ct)

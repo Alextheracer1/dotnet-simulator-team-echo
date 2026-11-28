@@ -11,9 +11,12 @@ public sealed class SimulationHeader
     public string Title { get; set; } = "Energy Twin Simulator";
     public string? Subtitle { get; set; }
     public int? ModbusPort { get; set; }
+    public int? Port { get; set; }
+    public string? EndpointLabel { get; set; }
     public byte? ModbusUnitId { get; set; }
     public DateTime? SimulatedTime { get; set; }
     public string? TimeFormat { get; set; } = "yyyy-MM-dd HH:mm:ss";
+    public TimeSpan? TickDuration { get; set; }
     public string? SpeedDescription { get; set; }
     public string? StatusBadgeMarkup { get; set; }
     public string? ModeBadgeMarkup { get; set; }
@@ -45,9 +48,15 @@ public sealed class SimulationHeader
         var titlePart = $"[bold white]{Markup.Escape(Title)}[/]";
         var leftLine2 = new List<string>();
 
-        if (ModbusPort.HasValue)
+        var effectivePort = Port ?? ModbusPort;
+        if (effectivePort.HasValue)
         {
-            leftLine2.Add($"[grey62]Port:[/] [bold cyan]{ModbusPort.Value}[/]");
+            var label = string.IsNullOrWhiteSpace(EndpointLabel) ? "Port" : EndpointLabel.Trim();
+            leftLine2.Add($"[grey62]{Markup.Escape(label)}:[/] [bold cyan]{effectivePort.Value}[/]");
+        }
+        else if (!string.IsNullOrWhiteSpace(EndpointLabel))
+        {
+            leftLine2.Add($"[bold cyan]{Markup.Escape(EndpointLabel.Trim())}[/]");
         }
 
         if (ModbusUnitId.HasValue)
@@ -100,9 +109,13 @@ public sealed class SimulationHeader
             rightLine2.Add($"[grey62]Sim-Zeit:[/] [bold gold1]{formattedTime}[/]");
         }
 
-        if (!string.IsNullOrWhiteSpace(SpeedDescription))
+        var effectiveSpeed = !string.IsNullOrWhiteSpace(SpeedDescription)
+            ? SpeedDescription
+            : (TickDuration.HasValue ? $"1 Tick = {SimulationTimeFormatter.FormatTickDuration(TickDuration.Value)}" : null);
+
+        if (!string.IsNullOrWhiteSpace(effectiveSpeed))
         {
-            var speedText = SpeedDescription;
+            var speedText = effectiveSpeed;
             if (isVeryCompact && speedText.Contains("min Sim = 1 s Real", StringComparison.OrdinalIgnoreCase))
             {
                 speedText = speedText.Replace(" min Sim = 1 s Real", "m/s", StringComparison.OrdinalIgnoreCase);

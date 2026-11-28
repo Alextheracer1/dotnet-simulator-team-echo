@@ -37,6 +37,16 @@ public static class Program
 
         var serverTask = server.StartAsync(cancellationTokenSource.Token);
 
+        // Kurz prüfen, ob der Port bereits belegt ist (z. B. durch den Docker-Container energy-twin-simulations-master),
+        // bevor das Live-Dashboard gezeichnet wird.
+        await Task.WhenAny(serverTask, Task.Delay(100)).ConfigureAwait(false);
+        if (serverTask.IsFaulted)
+        {
+            var fault = serverTask.Exception?.GetBaseException();
+            RenderPortConflictMessage(port, fault?.Message);
+            return;
+        }
+
         var lastRenderTime = Stopwatch.GetTimestamp();
 
         try
@@ -78,7 +88,7 @@ public static class Program
         }
         catch (Exception exception) when (exception is InvalidOperationException or System.Net.Sockets.SocketException)
         {
-            AnsiConsole.MarkupLine($"[bold red]Simulation Master server error:[/] {Markup.Escape(exception.Message)}");
+            RenderPortConflictMessage(port, exception.Message);
         }
         finally
         {
@@ -165,10 +175,11 @@ public static class Program
             {
                 h.Title = "⏱️ Energy Twin: Simulations-Master";
                 h.Subtitle = "Zentraler Taktgeber & Zeitsynchronisation";
-                h.ModbusPort = port;
+                h.EndpointLabel = "TCP";
+                h.Port = port;
                 h.SimulatedTime = snapshot.CurrentVirtualTime;
-                h.SpeedDescription = $"{FormatTimeStep(snapshot.TimeStep)} / Tick";
-                h.ModeBadgeMarkup = snapshot.IsRunning ? StatusBadge.Running("AKTIV") : StatusBadge.Paused("PAUSIERT");
+                h.TickDuration = snapshot.TimeStep;
+                h.ModeBadgeMarkup = snapshot.IsRunning ? StatusBadge.Running("BETRIEB") : StatusBadge.Paused("PAUSIERT");
                 h.StatusBadgeMarkup = server.ConnectedClientCount > 0
                     ? StatusBadge.Custom($"{server.ConnectedClientCount} CLIENTS", "black", "chartreuse3")
                     : StatusBadge.Stopped("0 CLIENTS");
@@ -177,7 +188,7 @@ public static class Program
 
         if (!snapshot.IsRunning)
         {
-            dashboard.WithAlert("SIMULATION PAUSIERT: Virtueller Takt angehalten. Drücken Sie [R] oder [S] zum Fortsetzen.", "bold black on yellow");
+            dashboard.WithNotice("SIMULATION PAUSIERT: Virtueller Takt angehalten. Drücken Sie [S] oder [R] zum Starten/Fortsetzen.");
         }
 
         var isCompact = !Console.IsOutputRedirected && Console.WindowWidth < 95;
@@ -214,6 +225,31 @@ public static class Program
         );
 
         dashboard.Render();
+    }
+
+    private static void RenderPortConflictMessage(int port, string? detail)
+    {
+        if (Console.IsOutputRedirected || Console.IsErrorRedirected)
+        {
+            Console.Error.WriteLine($"[MASTER] TCP-Port {port} ist bereits belegt ({detail ?? "Port in use"}). Läuft bereits der Docker-Container 'energy-twin-simulations-master'?");
+            return;
+        }
+
+        SimulationTheme.ResetConsole();
+        var panel = new Panel(new Markup(
+            $"[bold yellow]TCP-Port {port} ist bereits belegt.[/]\n\n" +
+            $"[grey74]Wahrscheinlich läuft der Simulations-Master bereits im Docker-Container[/] [bold cyan]energy-twin-simulations-master[/] [grey74]oder in einem anderen Terminal.[/]\n\n" +
+            $"[bold white]Optionen:[/]\n" +
+            $"  [bold green]1.[/] Bestehenden Master weiterverwenden (alle lokalen Simulatoren verbinden sich automatisch mit [cyan]localhost:{port}[/]).\n" +
+            $"  [bold yellow]2.[/] Docker-Master stoppen: [cyan]docker compose stop simulations-master[/]\n" +
+            $"  [bold cyan]3.[/] Alternativen Port nutzen: [cyan]SIMULATION_MASTER_PORT={port + 10} dotnet run --project Simulations-Master/Simulations-Master.csproj[/]" +
+            (string.IsNullOrWhiteSpace(detail) ? string.Empty : $"\n\n[grey58]Details: {Markup.Escape(detail)}[/]")))
+            .Header("[bold red] Simulations-Master – Port-Konflikt [/]")
+            .Border(BoxBorder.Rounded)
+            .BorderStyle(new Style(foreground: Color.Yellow))
+            .Expand();
+
+        AnsiConsole.Write(panel);
     }
 
     private static int GetPortFromEnvironment(string variableName, int defaultPort)

@@ -25,7 +25,14 @@ var model = new WindTurbineModel(
 
 using var modbusServer = new WindTurbineModbusService(options.ModbusPort, options.ModbusUnitId);
 modbusServer.Start();
-AnsiConsole.MarkupLine($"[grey62][[Modbus]][/] Server lauscht auf Port [bold cyan]{options.ModbusPort}[/] (Unit ID: [bold cyan]{options.ModbusUnitId}[/])");
+if (modbusServer.UsedFallbackPort)
+{
+    AnsiConsole.MarkupLine($"[bold yellow][[Modbus]][/] Port [bold]{modbusServer.RequestedPort}[/] belegt (z. B. Docker) — lauscht auf Fallback-Port [bold cyan]{modbusServer.Port}[/] (Unit ID: [bold cyan]{modbusServer.UnitId}[/])");
+}
+else
+{
+    AnsiConsole.MarkupLine($"[grey62][[Modbus]][/] Server lauscht auf Port [bold cyan]{modbusServer.Port}[/] (Unit ID: [bold cyan]{modbusServer.UnitId}[/])");
+}
 
 var rabbitConfig = RabbitMqConfiguration.CreateDefault();
 await using var rabbitPublisher = new RabbitMqPublisher(rabbitConfig);
@@ -48,7 +55,9 @@ await using var masterClient = new WindSimulationMasterClient(
     SimulationEnvironmentConfig.GetMasterPort(),
     $"{Environment.MachineName}-WindTurbine");
 
-ui.PrintStart(options);
+var csvPath = SimulationLoggingConfig.ResolveCsvLogPath("windturbine-simulator", $"wind-{options.DeviceId}.csv");
+await using var csvLogger = csvPath is not null ? new CsvSimulationLogger(csvPath) : null;
+ui.PrintStart(options, csvLogger?.FilePath);
 
 var weatherUrl = Environment.GetEnvironmentVariable("WEATHER_SIMULATOR_URL") ?? "http://localhost:5005";
 var latitude = double.TryParse(Environment.GetEnvironmentVariable("WIND_LATITUDE"), CultureInfo.InvariantCulture, out var parsedLat) ? parsedLat : options.Latitude;
@@ -65,9 +74,27 @@ int? totalSteps = options.Duration.HasValue
 try
 {
     await masterClient.ConnectWithRetryAsync(cancellationTokenSource.Token);
+    SimulationTheme.MarkScreenDirty();
     await foreach (var snapshot in runner.RunAsync(masterClient, weatherReceiver, cancellationTokenSource.Token))
     {
-        statusRenderer.Render(snapshot, options, snapshot.SpeedMultiplier, totalSteps, runner.RabbitMqConnected, runner.RabbitMqPublishedCount);
+        if (csvLogger is not null)
+        {
+            await csvLogger.WriteAsync(snapshot, cancellationTokenSource.Token);
+        }
+
+        statusRenderer.Render(
+            snapshot,
+            options,
+            runner.CurrentMasterTimeStep,
+            totalSteps,
+            runner.RabbitMqConnected,
+            runner.RabbitMqPublishedCount,
+            masterClient.IsConnected,
+            runner.WeatherPushActive,
+            runner.IsMasterRunning,
+            runner.IsFaulted,
+            runner.NoticeMessage,
+            modbusServer.Port);
     }
 
     ui.PrintCompleted();

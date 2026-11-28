@@ -10,6 +10,31 @@ public sealed class ConsoleInput
 {
     public SimulationConfiguration ReadConfiguration()
     {
+        var autoStart = string.Equals(Environment.GetEnvironmentVariable("PV_AUTO_START"), "true", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true", StringComparison.OrdinalIgnoreCase)
+            || Console.IsInputRedirected;
+
+        if (autoStart)
+        {
+            var nominalKwp = GetEnvDouble("PV_NOMINAL_POWER_KWP", 10.0);
+            var inverterKw = GetEnvDouble("PV_INVERTER_POWER_KW", 8.0);
+            var deviceId = Environment.GetEnvironmentVariable("PV_DEVICE_ID");
+            var autoConfig = SimulationDefaults.Create(nominalKwp, inverterKw);
+            if (!string.IsNullOrWhiteSpace(deviceId))
+            {
+                autoConfig = new SimulationConfiguration(
+                    autoConfig.Location,
+                    new PvArray(deviceId.Trim(), autoConfig.Array.ModuleNominalPowerKilowattsPeak, autoConfig.Array.TiltDegrees, autoConfig.Array.AzimuthDegrees),
+                    autoConfig.Inverter,
+                    autoConfig.Settings,
+                    autoConfig.WeatherSettings);
+            }
+
+            AnsiConsole.MarkupLine("[bold green]Auto-Modus aktiv[/] [grey62](PV_AUTO_START / Container erkannt). Standardwerte werden geladen...[/]");
+            DisplayConfiguration(autoConfig);
+            return autoConfig;
+        }
+
         AnsiConsole.MarkupLine("[bold cyan]Startprofil wählen:[/] 1 = Standardwerte, 2 = Parameter manuell eingeben [grey](Enter = 1)[/]");
         SimulationConfiguration configuration;
         while (true)
@@ -71,6 +96,16 @@ public sealed class ConsoleInput
             new Inverter(inverterPower, failureProbability, TimeSpan.FromMinutes(repairMinutes)),
             new SimulationSettings(DateTimeOffset.UtcNow, defaultSettings.TimeStep, defaultSettings.SpeedMultiplier, defaultSettings.Duration),
             new WeatherSettings(null));
+    }
+
+    private static double GetEnvDouble(string name, double defaultValue)
+    {
+        var value = Environment.GetEnvironmentVariable(name);
+        return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            && double.IsFinite(parsed)
+            && parsed > 0
+            ? parsed
+            : defaultValue;
     }
 
     private static WeatherSettings ReadWeatherSettings()

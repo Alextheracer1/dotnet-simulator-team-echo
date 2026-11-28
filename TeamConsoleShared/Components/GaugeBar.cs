@@ -12,6 +12,44 @@ public static class GaugeBar
     private const char EmptyBlock = '░';
 
     /// <summary>
+    /// Returns a consistent gauge bar width adapted to the current terminal width
+    /// so bars inside single- or two-column panels never wrap awkwardly.
+    /// </summary>
+    public static int AdaptiveBarWidth(bool twoColumn = true)
+    {
+        int consoleWidth = 120;
+        if (!Console.IsOutputRedirected)
+        {
+            try
+            {
+                consoleWidth = Console.WindowWidth;
+            }
+            catch
+            {
+                // Fallback to default width
+            }
+        }
+
+        if (twoColumn)
+        {
+            return consoleWidth switch
+            {
+                < 95 => 8,
+                < 120 => 10,
+                < 145 => 12,
+                _ => 16
+            };
+        }
+
+        return consoleWidth switch
+        {
+            < 95 => 14,
+            < 120 => 20,
+            _ => 24
+        };
+    }
+
+    /// <summary>
     /// Creates a formatted power/load bar with automatic color thresholds (green -> yellow -> red).
     /// </summary>
     public static string Power(
