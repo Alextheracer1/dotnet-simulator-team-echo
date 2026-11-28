@@ -1,8 +1,8 @@
 using System;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using TeamConsoleShared;
+using TeamShared.Simulation;
 
 namespace Dual_Port_Charger
 {
@@ -12,16 +12,11 @@ namespace Dual_Port_Charger
         {
             SimulationTheme.InitializeConsole();
 
-            var timeStep = TimeSpan.FromMinutes(1); 
-            var logFilePath = Path.Combine(Directory.GetCurrentDirectory(), "logs", "simulation.csv");
+            var timeStep = TimeSpan.FromMinutes(1);
+            var logFilePath = SimulationLoggingConfig.ResolveCsvLogPath("dual-port-charger", "simulation.csv");
 
-            var masterHost = Environment.GetEnvironmentVariable("SIMULATION_MASTER_HOST") ?? "127.0.0.1";
-            var masterPortText = Environment.GetEnvironmentVariable("SIMULATION_MASTER_PORT");
-            var masterPort = string.IsNullOrWhiteSpace(masterPortText)
-                ? 1510
-                : int.TryParse(masterPortText, out var parsedPort) && parsedPort is >= 1 and <= 65535
-                    ? parsedPort
-                    : throw new InvalidOperationException("SIMULATION_MASTER_PORT must contain a TCP port from 1 through 65535.");
+            var masterHost = SimulationEnvironmentConfig.GetMasterHost();
+            var masterPort = SimulationEnvironmentConfig.GetMasterPort();
             using var cancellationTokenSource = new CancellationTokenSource();
             ConsoleCancelEventHandler cancelHandler = (_, eventArgs) =>
             {

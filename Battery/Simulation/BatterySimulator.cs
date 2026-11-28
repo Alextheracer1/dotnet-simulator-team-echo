@@ -116,13 +116,16 @@ public sealed class BatterySimulator
 
         try
         {
-            await using var logger = new CsvSimulationLogger(_options.CsvPath);
+            await using var logger = string.IsNullOrWhiteSpace(_options.CsvPath)
+                ? null
+                : new CsvSimulationLogger(_options.CsvPath);
             var elapsed = TimeSpan.Zero;
             var simulatedTime = _currentSimulationTime;
             var meterReadings = await ReadMetersAsync(simulatedTime, cancellationToken);
             _history.RecordStateOfCharge(simulatedTime, _battery.StateOfChargePercent);
             PublishMeterReadings(meterReadings);
-            await logger.WriteAsync(simulatedTime, _battery, meterReadings, cancellationToken);
+            if (logger is not null)
+                await logger.WriteAsync(simulatedTime, _battery, meterReadings, cancellationToken);
 
             QueueRabbitTelemetry();
 
@@ -613,7 +616,7 @@ public sealed class BatterySimulator
         }
     }
 
-    private async Task ProcessMasterMessageAsync(SimulationMessage message, CsvSimulationLogger logger, CancellationToken cancellationToken)
+    private async Task ProcessMasterMessageAsync(SimulationMessage message, CsvSimulationLogger? logger, CancellationToken cancellationToken)
     {
         if (message.Type == SimulationMessageTypes.TimeReconciliation)
         {
@@ -690,7 +693,7 @@ public sealed class BatterySimulator
         await _simulationMasterClient.SendAcknowledgementAsync(message.Sequence, _currentSimulationTime, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task AdvanceBatteryToAsync(DateTime targetVirtualTime, CsvSimulationLogger logger, CancellationToken cancellationToken)
+    private async Task AdvanceBatteryToAsync(DateTime targetVirtualTime, CsvSimulationLogger? logger, CancellationToken cancellationToken)
     {
         var delta = targetVirtualTime - _currentSimulationTime;
         if (delta <= TimeSpan.Zero)
@@ -715,7 +718,8 @@ public sealed class BatterySimulator
         var meterReadings = await ReadMetersAsync(_currentSimulationTime, cancellationToken);
         PublishMeterReadings(meterReadings);
         _history.RecordStateOfCharge(_currentSimulationTime, _battery.StateOfChargePercent);
-        await logger.WriteAsync(_currentSimulationTime, _battery, meterReadings, cancellationToken);
+        if (logger is not null)
+            await logger.WriteAsync(_currentSimulationTime, _battery, meterReadings, cancellationToken);
         QueueRabbitTelemetry();
         PublishModbusSnapshot();
     }

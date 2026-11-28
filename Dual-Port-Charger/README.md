@@ -80,7 +80,6 @@ docker run -d \
   -e RABBITMQ_PORT=5672 \
   -e SIMULATION_MASTER_HOST=host.docker.internal \
   -e SIMULATION_MASTER_PORT=1510 \
-  -v "$(pwd)/logs/charger:/app/logs" \
   dual-port-charger:latest
 ```
 
@@ -94,6 +93,8 @@ docker run -d \
 | `RABBITMQ_PASS` | `guest` | Passwort für RabbitMQ |
 | `SIMULATION_MASTER_HOST` | `host.docker.internal` | Hostname/IP des zentralen `Simulations-Master` |
 | `SIMULATION_MASTER_PORT` | `1510` | TCP-Port des `Simulations-Master` |
+| `SIMULATION_CSV_LOGGING` | `false` | Aktiviert optionales CSV-Logging (`true` schreibt nach `logs/dual-port-charger/simulation.csv`) |
+| `SIMULATION_LOG_DIR` | *(leer)* | Optionales Basisverzeichnis für CSV-Logs (aktiviert CSV-Logging implizit) |
 
 ### Status, Logs & Überwachung
 
@@ -101,11 +102,8 @@ docker run -d \
    ```bash
    docker logs -f energy-twin-dual-port-charger
    ```
-2. **Dateibasierte CSV-Logs:**
-   Über das gemountete Volume `./logs/charger:/app/logs` wird die CSV-Datei `simulation.csv` auf dem Host-System abgelegt:
-   ```bash
-   head -n 20 logs/charger/simulation.csv
-   ```
+2. **Dateibasierte CSV-Logs (Opt-in):**
+   CSV-Logging ist standardmäßig deaktiviert. Zum Aktivieren `SIMULATION_CSV_LOGGING=true` (oder `SIMULATION_LOG_DIR=/app/logs` inklusive Volume-Mount `-v "$(pwd)/logs:/app/logs"`) setzen — die Datei wird dann einheitlich unter `logs/dual-port-charger/simulation.csv` abgelegt.
 3. **Live-Telemetrie im Viewer:**
    Der `RabbitMqViewer` empfängt die Telemetrie des Containers live über den RabbitMQ-Broker:
    ```bash
@@ -157,7 +155,7 @@ Wird der Simulator direkt auf der Konsole oder mit `docker run -it` betrieben, s
 * `[F]` / `[R]` – Störung auslösen bzw. zurücksetzen.
 * `[+]` / `[-]` – Simulationsgeschwindigkeit im Fallback-Modus anpassen.
 * `[P]` – Pause / Fortsetzen (im Fallback-Modus; bei Master-Verbindung steuert der Master den Takt).
-* `[X]` – Simulator beenden.
+* `[Q]` / `[X]` – Simulator beenden.
 
 ---
 

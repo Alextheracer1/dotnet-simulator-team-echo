@@ -48,7 +48,9 @@ await using var masterClient = new WindSimulationMasterClient(
     SimulationEnvironmentConfig.GetMasterPort(),
     $"{Environment.MachineName}-WindTurbine");
 
-ui.PrintStart(options);
+var csvPath = SimulationLoggingConfig.ResolveCsvLogPath("windturbine-simulator", $"wind-{options.DeviceId}.csv");
+await using var csvLogger = csvPath is not null ? new CsvSimulationLogger(csvPath) : null;
+ui.PrintStart(options, csvLogger?.FilePath);
 
 var weatherUrl = Environment.GetEnvironmentVariable("WEATHER_SIMULATOR_URL") ?? "http://localhost:5005";
 var latitude = double.TryParse(Environment.GetEnvironmentVariable("WIND_LATITUDE"), CultureInfo.InvariantCulture, out var parsedLat) ? parsedLat : options.Latitude;
@@ -65,9 +67,26 @@ int? totalSteps = options.Duration.HasValue
 try
 {
     await masterClient.ConnectWithRetryAsync(cancellationTokenSource.Token);
+    SimulationTheme.MarkScreenDirty();
     await foreach (var snapshot in runner.RunAsync(masterClient, weatherReceiver, cancellationTokenSource.Token))
     {
-        statusRenderer.Render(snapshot, options, snapshot.SpeedMultiplier, totalSteps, runner.RabbitMqConnected, runner.RabbitMqPublishedCount);
+        if (csvLogger is not null)
+        {
+            await csvLogger.WriteAsync(snapshot, cancellationTokenSource.Token);
+        }
+
+        statusRenderer.Render(
+            snapshot,
+            options,
+            runner.CurrentMasterTimeStep,
+            totalSteps,
+            runner.RabbitMqConnected,
+            runner.RabbitMqPublishedCount,
+            masterClient.IsConnected,
+            runner.WeatherPushActive,
+            runner.IsMasterRunning,
+            runner.IsFaulted,
+            runner.NoticeMessage);
     }
 
     ui.PrintCompleted();

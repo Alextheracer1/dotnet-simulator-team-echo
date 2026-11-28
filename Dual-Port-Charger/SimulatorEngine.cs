@@ -19,11 +19,13 @@ namespace Dual_Port_Charger
     {
         private readonly Device _device;
         private readonly TimeSpan _timeStep;
-        private readonly string _logFilePath;
+        private readonly string? _logFilePath;
         private readonly SimulationMasterClient? _simulationMasterClient;
         private bool _isRunning = true;
         private bool _locallyPaused;
         private bool _hasReceivedMasterEnvironment;
+        private string? _noticeMessage;
+        private DateTime _noticeExpiresAtUtc;
         
         private readonly FieldDeviceModbusServer _modbusServer;
         private readonly IRabbitMqPublisher _rabbitPublisher;
@@ -38,17 +40,18 @@ namespace Dual_Port_Charger
         public bool RabbitMqConnected => _rabbitPublisher.IsConnected;
         public long RabbitMqPublishedCount => _rabbitPublisher.PublishedCount;
         public string MasterSyncStatus { get; private set; }
+        public string? NoticeMessage => DateTime.UtcNow <= _noticeExpiresAtUtc ? _noticeMessage : null;
 
         public SimulatorEngine(
             Device device,
             TimeSpan timeStep,
-            string logFilePath,
+            string? logFilePath,
             SimulationMasterClient? simulationMasterClient = null)
         {
             _device = device;
             _timeStep = timeStep;
             TickDuration = timeStep;
-            _logFilePath = logFilePath;
+            _logFilePath = string.IsNullOrWhiteSpace(logFilePath) ? null : logFilePath;
             _simulationMasterClient = simulationMasterClient;
             MasterSyncStatus = simulationMasterClient is null ? "FALLBACK (NO MASTER)" : "CONNECTING";
             _modbusServer = new FieldDeviceModbusServer(1502, 1);
@@ -59,21 +62,23 @@ namespace Dual_Port_Charger
 
             SimulatedTime = new DateTime(2026, 7, 15, 0, 0, 0); 
     
-            var logsDirectory = Path.GetDirectoryName(logFilePath);
-            if (!string.IsNullOrEmpty(logsDirectory) && !Directory.Exists(logsDirectory))
+            if (_logFilePath is not null)
             {
-                Directory.CreateDirectory(logsDirectory);
-            }
-    
-            if (!File.Exists(_logFilePath))
-            {
-                File.WriteAllText(_logFilePath, "Zeitstempel,StationMaxLeistung,Wirkleistung,Energie,SOC1,SOC2\n");
+                var logsDirectory = Path.GetDirectoryName(_logFilePath);
+                if (!string.IsNullOrEmpty(logsDirectory) && !Directory.Exists(logsDirectory))
+                {
+                    Directory.CreateDirectory(logsDirectory);
+                }
+
+                if (!File.Exists(_logFilePath))
+                {
+                    File.WriteAllText(_logFilePath, "Zeitstempel,StationMaxLeistung,Wirkleistung,Energie,SOC1,SOC2\n");
+                }
             }
         }
 
         public async Task StartAsync(Action renderUi, CancellationToken cancellationToken = default)
         {
-            Console.Clear();
             renderUi();
 
             _modbusServer.Start();
@@ -269,7 +274,7 @@ namespace Dual_Port_Charger
                 await _rabbitConsumer.StopAsync();
             }
             
-            Console.SetCursorPosition(0, 24);
+            Console.WriteLine();
             Console.WriteLine("Simulation beendet.");
         }
 
@@ -424,6 +429,11 @@ namespace Dual_Port_Charger
 
         private void LogData()
         {
+            if (_logFilePath is null)
+            {
+                return;
+            }
+
             var data = new List<string>
             {
                 SimulatedTime.ToString("yyyy-MM-dd HH:mm:ss"),
@@ -436,13 +446,19 @@ namespace Dual_Port_Charger
             File.AppendAllLines(_logFilePath, new[] { string.Join(",", data) });
         }
 
+        private void SetNotice(string message, int seconds = 4)
+        {
+            _noticeMessage = message;
+            _noticeExpiresAtUtc = DateTime.UtcNow.AddSeconds(seconds);
+        }
+
         private Task HandleUserInputAsync(ConsoleKey key, bool masterConnected)
         {
             switch (key)
             {
                 case ConsoleKey.P:
                     if (masterConnected)
-                        Console.WriteLine("Simulation master controls the clock; use the master to pause or resume.");
+                        SetNotice("Pause und Fortsetzen werden vom Simulations-Master gesteuert.");
                     else
                     {
                         _locallyPaused = !_locallyPaused;
@@ -484,6 +500,7 @@ namespace Dual_Port_Charger
                 case ConsoleKey.OemMinus:
                     DelayMs = Math.Min(1000, DelayMs + 20); 
                     break;
+                case ConsoleKey.Q:
                 case ConsoleKey.X: 
                     _isRunning = false;
                     break;

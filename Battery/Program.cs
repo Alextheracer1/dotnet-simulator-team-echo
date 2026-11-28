@@ -1,6 +1,7 @@
 using Battery.Battery;
 using Battery.Simulation;
 using TeamConsoleShared;
+using TeamShared.Simulation;
 
 namespace Battery
 {
@@ -18,7 +19,7 @@ namespace Battery
                 InitialStateOfChargePercent = 0,
                 StartTime = DateTime.Today,
                 Duration = SimulationOptions.DefaultDuration,
-                CsvPath = Path.Combine("data", "battery-run.csv"),
+                CsvPath = SimulationLoggingConfig.ResolveCsvLogPath("battery", "battery-run.csv"),
                 ModbusPort = GetPortFromEnvironment("BATTERY_MODBUS_PORT", SimulationOptions.DefaultModbusPort)
             };
 
@@ -34,8 +35,8 @@ namespace Battery
             {
                 // The BatterySimulator runs the connection retry loop in the background. This allows its
                 // dashboard and local fallback clock to remain active while the master is unavailable.
-                var masterHost = Environment.GetEnvironmentVariable("SIMULATION_MASTER_HOST") ?? "127.0.0.1";
-                var masterPort = GetPortFromEnvironment("SIMULATION_MASTER_PORT", 1510);
+                var masterHost = SimulationEnvironmentConfig.GetMasterHost();
+                var masterPort = SimulationEnvironmentConfig.GetMasterPort();
                 await using var simulationMaster = new SimulationMasterClient(masterHost, masterPort);
                 await new BatterySimulator(options, simulationMaster).RunAsync(cancellationTokenSource.Token);
             }

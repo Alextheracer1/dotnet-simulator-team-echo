@@ -32,9 +32,6 @@ RUN dotnet publish WindTurbine_Simulator.csproj -c Release -o /app/publish /p:Us
 FROM mcr.microsoft.com/dotnet/runtime:10.0 AS runtime
 WORKDIR /app
 
-# Ensure directory for simulation logs exists
-RUN mkdir -p /app/logs
-
 # Copy published application from build stage
 COPY --from=build /app/publish .
 
@@ -49,7 +46,8 @@ ENV DOTNET_RUNNING_IN_CONTAINER=true \
     RABBITMQ_USER=guest \
     RABBITMQ_PASS=guest \
     WIND_MODBUS_PORT=1505 \
-    WIND_MODBUS_UNIT_ID=1
+    WIND_MODBUS_UNIT_ID=1 \
+    SIMULATION_CSV_LOGGING=false
 
 # Expose Modbus TCP Server Port (1505) and Weather Callback Port (6100)
 EXPOSE 1505 6100

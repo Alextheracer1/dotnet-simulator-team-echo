@@ -13,6 +13,8 @@ public sealed class SimulationDashboard
     private readonly List<IRenderable> _sections = new();
     private string? _alertMessage;
     private string _alertStyle = "bold white on red";
+    private string? _noticeMessage;
+    private string _noticeStyle = "bold black on gold1";
     private readonly List<(string Key, string Description)> _keyBindings = new();
 
     public SimulationDashboard WithHeader(Action<SimulationHeader> configure)
@@ -103,6 +105,17 @@ public sealed class SimulationDashboard
         return this;
     }
 
+    /// <summary>
+    /// Adds a non-critical transient status/info banner (e.g. keypress feedback).
+    /// Rendered only when no critical alert banner is active.
+    /// </summary>
+    public SimulationDashboard WithNotice(string? message, string style = "bold black on gold1")
+    {
+        _noticeMessage = message;
+        _noticeStyle = style;
+        return this;
+    }
+
     public SimulationDashboard WithKeyBindings(params (string Key, string Description)[] bindings)
     {
         _keyBindings.Clear();
@@ -131,7 +144,7 @@ public sealed class SimulationDashboard
             layoutGrid.AddRow(_header.Build());
         }
 
-        // 2. Alert banner if active
+        // 2. Alert or notice banner if active
         if (!string.IsNullOrWhiteSpace(_alertMessage))
         {
             var alertPanel = new Panel(new Markup($"[{_alertStyle}]  ⚠️  {Markup.Escape(_alertMessage)}  [/]"))
@@ -139,6 +152,14 @@ public sealed class SimulationDashboard
                 .BorderStyle(new Style(foreground: Color.Red))
                 .Expand();
             layoutGrid.AddRow(alertPanel);
+        }
+        else if (!string.IsNullOrWhiteSpace(_noticeMessage))
+        {
+            var noticePanel = new Panel(new Markup($"[{_noticeStyle}]  ℹ️  {Markup.Escape(_noticeMessage)}  [/]"))
+                .Border(BoxBorder.Rounded)
+                .BorderStyle(new Style(foreground: Color.Gold1))
+                .Expand();
+            layoutGrid.AddRow(noticePanel);
         }
 
         // 3. Main Sections

@@ -6,7 +6,7 @@
 [![Modbus TCP](https://img.shields.io/badge/Modbus-TCP%20(Ports%201502--1505)-00599C?style=flat)](https://modbus.org/)
 [![Spectre.Console](https://img.shields.io/badge/UI-Spectre.Console-blue?style=flat)](https://spectreconsole.net/)
 [![Build Status](https://img.shields.io/badge/Build-0%20Errors%20%7C%20Passing-brightgreen?style=flat)](dotNET_Programmierung_2026_Aufgabe_02.slnx)
-[![Tests Passing](https://img.shields.io/badge/Tests-36%2F36%20Passing-success?style=flat)](TeamRabbitMQShared.Tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-143%2F143%20Passing-success?style=flat)](TeamRabbitMQShared.Tests/)
 
 **Energy Twin 2026** ist ein industrienahes, verteiltes Simulationssystem und ein digitaler Zwilling eines modernen Microgrids mit erneuerbaren Erzeugern, Großspeichern und DC-Ladeinfrastruktur. Entwickelt als verteilte .NET 10 Multi-Prozess-Architektur für die Lehrveranstaltung *.NET Programmierung für industrienahe Anwendungen* (Leistungsbeurteilungen **LB02** & **LB03**).
 
@@ -226,7 +226,7 @@ docker compose up -d windturbine-simulator
 * **WindTurbine Weather Callback:** `localhost:6100`
 
 ### 3. Solution kompilieren
-Kompilieren Sie alle 14 Projekte der Solution:
+Kompilieren Sie alle 18 Projekte der Solution:
 
 ```bash
 # Unter macOS / Linux (mit IPC-Schutz und festem CLI-Home):
@@ -342,60 +342,49 @@ Alle Konsolenanwendungen sind mit dem einheitlichen `TeamConsoleShared` Theme ge
 | | `1` / `2` | Auto an Ladepunkt 1 bzw. 2 verbinden / trennen |
 | | `↑` / `↓` | Ladeleistung im Manuell-Modus in 5-kW-Schritten anpassen |
 | | `F` / `R` | Störung simulieren (`Fault`) / Störung beheben (`Reset`) |
+| | `Q` / `X` | Simulator beenden |
 | **Battery** | `A` / `M` | Automatisches Tagesprofil / Manuelle Laststeuerung aktivieren |
 | | `D` / `C` | Entlade-Verbraucher anstecken / Manuelle Ladevorgabe setzen |
 | | `+` / `-` | Lade-/Entladeleistung um 1 kW erhöhen/verringern |
 | | `F` / `R` | Batteriespeicher-Fehler simulieren / zurücksetzen |
-| **PV Simulator** | `P` / `A` | Pause umschalten / Wetter-Automatik aktivieren |
+| | `Q` | Simulator beenden |
+| **PV Simulator** | `A` | Wetter-Automatik aktivieren |
 | | `F` / `S` / `R`| Wechselrichter-Ausfall / Schnee-Bedeckung / Regen ein- bzw. ausschalten |
 | | `C` / `T` | Wolkenbedeckung bzw. Temperatur auswählen (danach mit `+`/`-` justieren) |
+| | `Q` / `Ctrl+C` | Simulator beenden |
+| **WindTurbine Simulator** | `F` / `R` | Störung simulieren / zurücksetzen |
+| | `Q` / `Ctrl+C` | Simulator beenden |
 | **ModbusRabbitMqGateway**| `P` | Modbus-Polling pausieren / fortsetzen |
 | | `Q` / `X` | Gateway beenden |
-| **RabbitMqViewer** | `C` | Ereignis- und Telemetrie-Log leeren |
-| | `Q` | Viewer beenden |
+| **RabbitMqViewer** | `C` / `R` | Test-Befehl senden / Geräteliste leeren |
+| | `Q` / `X` | Viewer beenden |
 | **WeatherSimulator** | `R` / `Q` | Dashboard manuell aktualisieren / Dienst beenden |
+
+> [!NOTE]
+> **Optionales CSV-Logging (Opt-in):** Alle Feldgeräte-Simulatoren erzeugen im Standardbetrieb keine lokalen Log- oder Datenordner. Um CSV-Protokolle einheitlich nach `logs/<simulator>/<datei>.csv` zu schreiben, setzen Sie `SIMULATION_CSV_LOGGING=true` (oder ein eigenes Basisverzeichnis über `SIMULATION_LOG_DIR=<Pfad>`).
 
 ---
 
 ## 🧪 Automatisierte Tests & Qualitätssicherung
 
-Das Repository verfügt über zwei dedizierte Test-Suites mit insgesamt **36 automatisierten Tests**:
+Das Repository verfügt über 6 dedizierte Test-Suites mit insgesamt **143 automatisierten Tests**:
 
-### 1. Dual-Port-Charger Test-Suite (27 Tests)
-Überprüft Ladekurven aller Fahrzeugmodelle, lineare Interpolation, Port-Verhalten, Störungsmanagement und Dynamic Load Balancing:
+| Test-Suite | Tests | Schwerpunkt |
+| :--- | :---: | :--- |
+| **`TeamRabbitMQShared.Tests`** | 13/13 ✅ | Telemetrie-Mapping, Command-DTOs, Routing-Keys, Weather-Push & `SimulationLoggingConfig` |
+| **`Dual-Port-Charger.Tests`** | 27/27 ✅ | Ladekurven-Interpolation, Port-Physik, Dynamic Load Balancing & Störungsmanagement |
+| **`Battery.Tests`** | 34/34 ✅ | Batteriemodell, Hardware-Grenzwerte, AutoScenario & SimulationHistory |
+| **`WindTurbine_Simulator.Tests`** | 35/35 ✅ | Aerodynamikmodell, Pitch/RPM, Energieberechnung & Master-Client-Protokoll |
+| **`Simulations-Master.Tests`** | 26/26 ✅ | Virtuelle Uhr, TCP-Server, Zeitschritt-Barriere & Server-/Client-Integration |
+| **`WeatherSimulator.IntegrationTests`** | 8/8 ✅ | Echte HTTP-Kestrel-Endpunkte (`/health`, `/api/weather`, `/api/weather/register`) |
+
 ```bash
-DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --project Dual-Port-Charger.Tests/Dual-Port-Charger.Tests.csproj
-```
-```text
-=================================================================
-       Dual-Port-Charger xUnit Test Suite (Team Echo)            
-=================================================================
-[1] Fahrzeugmodelle & Ladekurven (EVModel / EVModelCatalog):      7/7  PASSED ✅
-[2] Ladephysik & Port-Logik (ChargingPoint):                      9/9  PASSED ✅
-[3] Dynamisches Lastmanagement & Station (Device):               11/11 PASSED ✅
-=================================================================
-  Ergebnis: Alle 27/27 Tests erfolgreich bestanden! 🎉
-=================================================================
-```
-
-### 2. RabbitMQ & Weather Integrations-Tests (9 Tests)
-Überprüft DTO-Serialisierung, Routing-Key-Generatoren, Register-Mappings von Modbus zu RabbitMQ für PV & Wind sowie HTTP-Callback-Wetter-Push:
-```bash
-DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --project TeamRabbitMQShared.Tests/TeamRabbitMQShared.Tests.csproj
-```
-```text
-=== Running TeamRabbitMQShared & Weather Integration Tests ===
-[TEST] DeviceTelemetryMessage_SerializationAndDeserialization... PASSED ✅
-[TEST] DeviceCommandMessage_FactoryMethods...                   PASSED ✅
-[TEST] RabbitMqConfiguration_RoutingKeyBuilders...              PASSED ✅
-[TEST] ModbusTelemetryMapper_FromRegisters...                   PASSED ✅
-[TEST] ModbusTelemetryMapper_FromRegisters_MapsPvSpecific...    PASSED ✅
-[TEST] ModbusTelemetryMapper_FromRegisters_MapsWindSpecific...  PASSED ✅
-[TEST] WeatherSnapshotDto_SerializationAndDeserialization...    PASSED ✅
-[TEST] DeviceWeatherRegistration_SerializationAndDeserial...    PASSED ✅
-[TEST] WeatherCallbackReceiver_ReceivesAndMatchesSnapshot...     PASSED ✅
-
-All 9/9 Unit & Integration Tests Passed Successfully! 🎉
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project TeamRabbitMQShared.Tests/TeamRabbitMQShared.Tests.csproj
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project Dual-Port-Charger.Tests/Dual-Port-Charger.Tests.csproj
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project Battery.Tests/Battery.Tests.csproj
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WindTurbine_Simulator.Tests/WindTurbine_Simulator.Tests.csproj
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project Simulations-Master.Tests/Simulations-Master.Tests.csproj
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WeatherSimulator.IntegrationTests/WeatherSimulator.IntegrationTests.csproj
 ```
 
 ---
@@ -404,7 +393,7 @@ All 9/9 Unit & Integration Tests Passed Successfully! 🎉
 
 ```text
 .
-├── dotNET_Programmierung_2026_Aufgabe_02.slnx  # .NET 10 Solution mit allen 14 Projekten
+├── dotNET_Programmierung_2026_Aufgabe_02.slnx  # .NET 10 Solution mit allen 18 Projekten
 ├── docker-compose.yml                          # RabbitMQ Broker Setup (Ports 5672, 15672)
 ├── nuget.config                                # Vorkonfigurierte deterministische Package-Quellen
 ├── AGENTS.md                                   # Onboarding- & Entwickler-Richtlinien für LLM/Entwickler

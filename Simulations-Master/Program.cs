@@ -165,10 +165,11 @@ public static class Program
             {
                 h.Title = "⏱️ Energy Twin: Simulations-Master";
                 h.Subtitle = "Zentraler Taktgeber & Zeitsynchronisation";
-                h.ModbusPort = port;
+                h.EndpointLabel = "TCP";
+                h.Port = port;
                 h.SimulatedTime = snapshot.CurrentVirtualTime;
-                h.SpeedDescription = $"{FormatTimeStep(snapshot.TimeStep)} / Tick";
-                h.ModeBadgeMarkup = snapshot.IsRunning ? StatusBadge.Running("AKTIV") : StatusBadge.Paused("PAUSIERT");
+                h.TickDuration = snapshot.TimeStep;
+                h.ModeBadgeMarkup = snapshot.IsRunning ? StatusBadge.Running("BETRIEB") : StatusBadge.Paused("PAUSIERT");
                 h.StatusBadgeMarkup = server.ConnectedClientCount > 0
                     ? StatusBadge.Custom($"{server.ConnectedClientCount} CLIENTS", "black", "chartreuse3")
                     : StatusBadge.Stopped("0 CLIENTS");
@@ -177,7 +178,7 @@ public static class Program
 
         if (!snapshot.IsRunning)
         {
-            dashboard.WithAlert("SIMULATION PAUSIERT: Virtueller Takt angehalten. Drücken Sie [R] oder [S] zum Fortsetzen.", "bold black on yellow");
+            dashboard.WithNotice("SIMULATION PAUSIERT: Virtueller Takt angehalten. Drücken Sie [S] oder [R] zum Starten/Fortsetzen.");
         }
 
         var isCompact = !Console.IsOutputRedirected && Console.WindowWidth < 95;

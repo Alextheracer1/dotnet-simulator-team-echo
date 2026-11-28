@@ -35,19 +35,23 @@ public class ConsoleUI
                 h.ModbusPort = 1502;
                 h.ModbusUnitId = 1;
                 h.SimulatedTime = _simulator.SimulatedTime;
-                h.SpeedDescription = $"1 Tick = {SimulationTimeFormatter.FormatTickDuration(_simulator.TickDuration)}";
+                h.TickDuration = _simulator.TickDuration;
                 h.ModeBadgeMarkup = StatusBadge.Mode(_simulator.AutoMode);
                 h.StatusBadgeMarkup = _device.Fault
                     ? StatusBadge.Fault("STÖRUNG")
                     : _simulator.IsPaused
                         ? StatusBadge.Paused("PAUSIERT")
-                        : StatusBadge.Running("FUNKTIONIERT");
-                h.AccentColor = Color.Teal;
+                        : StatusBadge.Running("BETRIEB");
+                h.AccentColor = SimulationTheme.ChargerAccent;
             });
 
         if (_device.Fault)
         {
             dashboard.WithAlert("STÖRUNG AKTIV: Ladestation meldet internen Fehler! Modbus Register 02 = 1. Drücken Sie [R] zum Zurücksetzen.");
+        }
+        else if (!string.IsNullOrWhiteSpace(_simulator.NoticeMessage))
+        {
+            dashboard.WithNotice(_simulator.NoticeMessage);
         }
 
         // Section 1: Station Power & Load
@@ -58,7 +62,7 @@ public class ConsoleUI
             MetricItem.Number("Geladene Gesamtenergie", totalEnergyKwh, "kWh", "bold white", icon: "📊"),
             MetricItem.Text("Master-Sync", masterStatus, masterStatusColor, "⏱️"),
             MetricItem.Text("RabbitMQ Telemetrie", _simulator.RabbitMqConnected ? $"Verbunden ({_simulator.RabbitMqPublishedCount} gesendet)" : "Broker Offline (Fallback aktiv)", _simulator.RabbitMqConnected ? "bold chartreuse3" : "dim grey", "🐇"),
-            MetricItem.MarkupValue("Auslastung", GaugeBar.Power(activePowerKw, maxPowerKw, "kW", 26))
+            MetricItem.MarkupValue("Auslastung", GaugeBar.Power(activePowerKw, maxPowerKw, "kW", GaugeBar.AdaptiveBarWidth(twoColumn: false)))
         }, columns: 1));
 
         // Section 2: Charging Points (2 Columns: LP 1 and LP 2)
@@ -79,7 +83,7 @@ public class ConsoleUI
             ("A/M", "Auto/Manuell"),
             ("F/R", "Fehler/Reset"),
             ("↑/↓", "Leistung"),
-            ("X", "Beenden")
+            ("Q / X", "Beenden")
         );
 
         return dashboard;
@@ -107,7 +111,7 @@ public class ConsoleUI
             MetricItem.Text("Fahrzeug", carName, cp.IsConnected ? "bold white" : "dim grey", cp.IsConnected ? "🚗" : "🅿️"),
             MetricItem.MarkupValue("Status", statusBadge),
             MetricItem.MarkupValue("Leistung", $"{activeKw:F1} kW [grey58]({requestedKw:F1} kW)[/]", icon: "⚡"),
-            MetricItem.MarkupValue("SOC", cp.IsConnected ? GaugeBar.StateOfCharge(socFraction, 10, targetSoc: targetSocFraction) : "[grey42]--[/]")
+            MetricItem.MarkupValue("SOC", cp.IsConnected ? GaugeBar.StateOfCharge(socFraction, GaugeBar.AdaptiveBarWidth(twoColumn: true), targetSoc: targetSocFraction) : "[grey42]--[/]")
         };
 
         return ($"Ladepunkt {cp.Id} (Max: {cp.MaxPower / 1000:0} kW)", MetricGrid.Create(metrics, columns: 1));
@@ -115,6 +119,14 @@ public class ConsoleUI
 
     public void Render()
     {
+        if (Console.IsOutputRedirected || Console.IsErrorRedirected)
+        {
+            var activePowerKw = (double)(_device.ActivePower / 1000m);
+            var totalEnergyKwh = (double)(_device.Energy / 1000m);
+            Console.WriteLine($"[CHARGER] {_simulator.SimulatedTime:yyyy-MM-dd HH:mm:ss} | Power: {activePowerKw:F1} kW | Energy: {totalEnergyKwh:F2} kWh | Master: {_simulator.MasterSyncStatus}");
+            return;
+        }
+
         BuildDashboard().Render();
     }
 }

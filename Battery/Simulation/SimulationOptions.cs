@@ -16,7 +16,7 @@ public sealed class SimulationOptions
     public TimeSpan RealTimeStepInterval { get; init; } = TimeSpan.FromSeconds(1);
     public DateTime StartTime { get; init; } = DateTime.Today;
     public TimeSpan Duration { get; init; } = DefaultDuration;
-    public string CsvPath { get; init; } = Path.Combine("Battery", "data", "battery-run.csv");
+    public string? CsvPath { get; init; } = null;
     public int ModbusPort { get; init; } = DefaultModbusPort;
     public byte ModbusUnitId { get; init; } = 1;
     public IReadOnlyList<DeviceLoad> DeviceLoads { get; init; } = Array.Empty<DeviceLoad>();
@@ -53,8 +53,6 @@ public sealed class SimulationOptions
             throw new ArgumentOutOfRangeException(nameof(DeviceLoads), "Total device power demand must be finite.");
         if (TotalDeviceDemandKW > MaximumTotalDeviceDemandKW)
             throw new ArgumentOutOfRangeException(nameof(DeviceLoads), $"Total device power demand cannot exceed {MaximumTotalDeviceDemandKW} kW.");
-        if (string.IsNullOrWhiteSpace(CsvPath))
-            throw new ArgumentException("A CSV output path is required.", nameof(CsvPath));
         if (ModbusPort is < 1 or > 65535)
             throw new ArgumentOutOfRangeException(nameof(ModbusPort), "Modbus TCP port must be between 1 and 65535.");
         if (ModbusUnitId is < 1 or > 247)

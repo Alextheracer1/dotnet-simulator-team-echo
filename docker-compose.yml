@@ -45,6 +45,7 @@ services:
       - RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
       - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
       - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
+      - SIMULATION_CSV_LOGGING=${SIMULATION_CSV_LOGGING:-false}
     ports:
       - "1502:1502"
     depends_on:
@@ -52,8 +53,6 @@ services:
         condition: service_healthy
       simulations-master:
         condition: service_started
-    volumes:
-      - ./logs/charger:/app/logs
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
@@ -76,6 +75,7 @@ services:
       - WIND_AUTO_START=${WIND_AUTO_START:-true}
       - WIND_MODBUS_PORT=1505
       - WIND_MODBUS_UNIT_ID=1
+      - SIMULATION_CSV_LOGGING=${SIMULATION_CSV_LOGGING:-false}
     ports:
       - "${WIND_MODBUS_PORT:-1505}:1505"
       - "${WIND_WEATHER_PORT:-6100}:6100"
@@ -84,8 +84,6 @@ services:
         condition: service_healthy
       simulations-master:
         condition: service_started
-    volumes:
-      - ./logs/wind:/app/logs
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

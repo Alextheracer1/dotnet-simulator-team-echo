@@ -10,6 +10,7 @@ class Program
         Console.WriteLine("=== Running TeamRabbitMQShared & Weather Integration Tests ===");
         var tests = new TelemetryAndMappingTests();
         var weatherTests = new WeatherIntegrationTests();
+        var loggingTests = new SimulationLoggingConfigTests();
 
         try
         {
@@ -49,7 +50,23 @@ class Program
             await weatherTests.WeatherCallbackReceiver_ReceivesAndMatchesSnapshotAsync();
             Console.WriteLine("PASSED ✅");
 
-            Console.WriteLine("\nAll 9/9 Unit & Integration Tests Passed Successfully! 🎉");
+            Console.Write("[TEST] SimulationLoggingConfig_DisabledByDefault... ");
+            loggingTests.ResolveCsvLogPath_DisabledByDefault_ReturnsNull();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] SimulationLoggingConfig_EnabledViaFlag... ");
+            loggingTests.ResolveCsvLogPath_EnabledViaFlag_UsesUnifiedLogsDirectory();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] SimulationLoggingConfig_CustomLogDir... ");
+            loggingTests.ResolveCsvLogPath_CustomLogDir_EnablesAndUsesCustomBaseDirectory();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] SimulationLoggingConfig_ExplicitFalseOverridesCustomLogDir... ");
+            loggingTests.ResolveCsvLogPath_ExplicitFalseOverridesCustomLogDir();
+            Console.WriteLine("PASSED ✅");
+
+            Console.WriteLine("\nAll 13/13 Unit & Integration Tests Passed Successfully! 🎉");
             return 0;
         }
         catch (Exception ex)

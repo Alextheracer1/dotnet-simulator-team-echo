@@ -45,6 +45,7 @@ class Program
 
         AnsiConsole.MarkupLine("[bold green]Gateway gestartet. Initialisiere Polling-Schleife...[/]");
         await Task.Delay(1000, cts.Token);
+        SimulationTheme.MarkScreenDirty();
 
         while (running && !cts.IsCancellationRequested)
         {
@@ -80,7 +81,7 @@ class Program
             }
         }
 
-        AnsiConsole.MarkupLine("[bold yellow]Modbus-RabbitMQ Gateway wird beendet...[/]");
+        AnsiConsole.MarkupLine("\n[bold yellow]Modbus-RabbitMQ Gateway wird beendet...[/]");
     }
 
     private static void RenderDashboard(GatewayService gateway, bool isPaused)
@@ -91,24 +92,43 @@ class Program
             return;
         }
 
-        var header = new SimulationHeader
+        var dashboard = new SimulationDashboard()
+            .WithHeader(h =>
+            {
+                h.Title = "⚡ Modbus-RabbitMQ Gateway";
+                h.Subtitle = "Bridge & Telemetrie-Publisher (Modbus TCP → sim.exchange)";
+                h.EndpointLabel = $"Modbus → RabbitMQ ({gateway.Bridges.Count} Bridges)";
+                h.SpeedDescription = $"{gateway.Bridges.Count} Feldgeräte";
+                h.ModeBadgeMarkup = isPaused ? StatusBadge.Paused("PAUSIERT") : StatusBadge.Running("BETRIEB");
+                h.StatusBadgeMarkup = gateway.RabbitMqPublisherConnected
+                    ? StatusBadge.Custom("BROKER ONLINE", "black", "chartreuse3")
+                    : StatusBadge.Fault("BROKER OFFLINE");
+                h.AccentColor = SimulationTheme.GatewayAccent;
+            });
+
+        if (!gateway.RabbitMqPublisherConnected)
         {
-            Title = "⚡ Modbus-RabbitMQ Gateway",
-            Subtitle = "Bridge & Telemetrie-Publisher (Modbus TCP → sim.exchange)",
-            SpeedDescription = $"{gateway.Bridges.Count} Feldgeräte",
-            ModeBadgeMarkup = isPaused ? StatusBadge.Paused("PAUSIERT") : StatusBadge.Running("POLLING AKTIV"),
-            StatusBadgeMarkup = gateway.RabbitMqPublisherConnected
-                ? StatusBadge.Custom("BROKER ONLINE", "black", "chartreuse3")
-                : StatusBadge.Fault("BROKER OFFLINE"),
-            AccentColor = SimulationTheme.GatewayAccent
+            dashboard.WithAlert("BROKER OFFLINE: Keine Verbindung zu RabbitMQ. Automatischer Reconnect aktiv.");
+        }
+        else if (isPaused)
+        {
+            dashboard.WithNotice("POLLING PAUSIERT: Drücken Sie [P] zum Fortsetzen.");
+        }
+
+        var summaryItems = new List<MetricItem>
+        {
+            MetricItem.Text("Broker Status", gateway.RabbitMqPublisherConnected ? "Verbunden" : "Offline", gateway.RabbitMqPublisherConnected ? "bold chartreuse3" : "bold red", "🐇"),
+            MetricItem.Text("Betriebsmodus", isPaused ? "Pausiert" : "Aktiv (Polling)", isPaused ? "bold yellow" : "bold green3", "⚙️"),
+            MetricItem.Number("Publizierte Pakete", gateway.TotalMessagesPublished, "", "bold cyan", "0", "📤"),
+            MetricItem.Number("Befehle verarbeitet", gateway.TotalCommandsProcessed, "", "bold yellow", "0", "📥")
         };
+        dashboard.AddMetricsSection("Gateway Telemetrie-Statistiken", summaryItems, columns: 2);
 
         var table = new Table()
-            .Border(TableBorder.Rounded)
-            .BorderStyle(new Style(foreground: SimulationTheme.GatewayAccent))
+            .Border(TableBorder.Simple)
+            .BorderStyle(new Style(foreground: Color.Grey35))
             .Expand();
 
-        table.Title("[bold cyan]Aktive Feldgeräte-Bridges[/]");
         table.AddColumn(new TableColumn("[bold grey85]Feldgerät[/]").Centered());
         table.AddColumn(new TableColumn("[bold grey85]Port[/]").Centered());
         table.AddColumn(new TableColumn("[bold grey85]Modbus[/]").Centered());
@@ -152,46 +172,19 @@ class Program
             );
         }
 
+        dashboard.AddSection("Aktive Feldgeräte-Bridges", table, SimulationTheme.GatewayAccent);
+
         var logLines = gateway.RecentActivity.TakeLast(5).Select(Markup.Escape);
         var logContent = string.Join("\n", logLines);
-        var logPanel = new Panel(new Markup(string.IsNullOrEmpty(logContent) ? "[grey]Noch keine Ereignisse...[/]" : logContent))
-        {
-            Header = new PanelHeader("[bold grey]Ereignis- und Aktivitäts-Log[/]"),
-            Border = BoxBorder.Rounded,
-            BorderStyle = new Style(foreground: Color.Grey42)
-        }.Expand();
+        dashboard.AddSection(
+            "Ereignis- und Aktivitäts-Log",
+            new Markup(string.IsNullOrEmpty(logContent) ? "[grey]Noch keine Ereignisse...[/]" : logContent));
 
-        var summaryItems = new List<MetricItem>
-        {
-            MetricItem.Text("Broker Status", gateway.RabbitMqPublisherConnected ? "Verbunden" : "Offline", gateway.RabbitMqPublisherConnected ? "bold chartreuse3" : "bold red", "🐇"),
-            MetricItem.Text("Betriebsmodus", isPaused ? "Pausiert" : "Aktiv (Polling)", isPaused ? "bold yellow" : "bold green3", "⚙️"),
-            MetricItem.Number("Publizierte Pakete", gateway.TotalMessagesPublished, "", "bold cyan", "0", "📤"),
-            MetricItem.Number("Befehle verarbeitet", gateway.TotalCommandsProcessed, "", "bold yellow", "0", "📥")
-        };
-        var summaryGrid = MetricGrid.Create(summaryItems, columns: 2);
-        var summaryPanel = new Panel(summaryGrid)
-            .Header("[bold white]Gateway Telemetrie-Statistiken[/]")
-            .Border(BoxBorder.Rounded)
-            .BorderStyle(new Style(foreground: Color.Grey42))
-            .Expand();
-
-        var keyBar = KeyBindingBar.Create(new[]
-        {
+        dashboard.WithKeyBindings(
             ("P", "Pause / Fortsetzen"),
             ("Q / X", "Beenden")
-        });
+        );
 
-        var layoutGrid = new Grid().Expand();
-        layoutGrid.AddColumn(new GridColumn());
-        layoutGrid.AddRow(header.Build());
-        layoutGrid.AddRow(summaryPanel);
-        layoutGrid.AddRow(table);
-        layoutGrid.AddRow(logPanel);
-        layoutGrid.AddRow(keyBar);
-
-        SimulationTheme.PrepareFrame();
-        var maxLines = !Console.IsOutputRedirected ? Math.Max(5, Console.WindowHeight - 1) : int.MaxValue;
-        AnsiConsole.Write(new CroppedRenderable(layoutGrid, maxLines));
-        SimulationTheme.EndFrame();
+        dashboard.Render();
     }
 }
