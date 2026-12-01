@@ -1,0 +1,49 @@
+namespace WebDashboard.Tests;
+
+public static class Program
+{
+    public static int Main()
+    {
+        Console.WriteLine("=================================================================");
+        Console.WriteLine("          WebDashboard Unit Test Suite (Team Echo)               ");
+        Console.WriteLine("=================================================================");
+
+        var tests = new WebDashboardTests();
+        var passed = 0;
+        var failed = 0;
+
+        void Run(string name, Action action)
+        {
+            Console.Write($"[TEST] {name,-62} ... ");
+            try
+            {
+                action();
+                Console.ForegroundColor = ConsoleColor.Green;
+                Console.WriteLine("PASSED ✅");
+                Console.ResetColor();
+                passed++;
+            }
+            catch (Exception ex)
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine("FAILED ❌");
+                Console.ResetColor();
+                Console.WriteLine($"  Error: {ex.Message}");
+                failed++;
+            }
+        }
+
+        Run("DeduplicatesNativeAndGatewayPvMessages_AndPrefersNativeMetrics",
+            tests.TelemetryStore_DeduplicatesNativeAndGatewayPvMessages_AndPrefersNativeMetrics);
+        Run("ComputesAccurateEnergyBalance",
+            tests.TelemetryStore_ComputesAccurateEnergyBalance);
+        Run("FiltersOnlyEnergyTwinContainers_AndProtectsSelf",
+            tests.DockerContainerService_FiltersOnlyEnergyTwinContainers_AndProtectsSelf);
+        Run("DemultiplexesLogsAndStripsAnsiCodes",
+            tests.DockerContainerService_DemultiplexesLogsAndStripsAnsiCodes);
+
+        Console.WriteLine("=================================================================");
+        Console.WriteLine($"Result: {passed}/{passed + failed} passed, {failed} failed.");
+        return failed == 0 ? 0 : 1;
+    }
+}

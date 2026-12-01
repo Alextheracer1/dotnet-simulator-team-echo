@@ -17,4 +17,6 @@
   <Project Path="WeatherSimulator.IntegrationTests/WeatherSimulator.IntegrationTests.csproj" />
   <Project Path="TeamConsoleShared/TeamConsoleShared.csproj" />
   <Project Path="WeatherSimulator/WeatherSimulator.csproj" />
+  <Project Path="WebDashboard/WebDashboard.csproj" />
+  <Project Path="WebDashboard.Tests/WebDashboard.Tests.csproj" />
 </Solution>

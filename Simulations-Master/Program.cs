@@ -34,6 +34,7 @@ public static class Program
         }
         var port = GetPortFromEnvironment("SIMULATION_MASTER_PORT", DefaultPort);
         var server = new TcpSimulationServer(port, engine);
+        await using var rabbitBridge = new MasterRabbitMqBridge(engine, () => server.ConnectedClientCount, port);
 
         var serverTask = server.StartAsync(cancellationTokenSource.Token);
 
@@ -46,6 +47,8 @@ public static class Program
             RenderPortConflictMessage(port, fault?.Message);
             return;
         }
+
+        var rabbitTask = rabbitBridge.RunAsync(cancellationTokenSource.Token);
 
         var lastRenderTime = Stopwatch.GetTimestamp();
 
@@ -104,6 +107,8 @@ public static class Program
 
             if (!serverTask.IsFaulted && !serverTask.IsCanceled)
                 await serverTask.ConfigureAwait(false);
+            if (!rabbitTask.IsFaulted && !rabbitTask.IsCanceled)
+                await rabbitTask.ConfigureAwait(false);
             AnsiConsole.MarkupLine("\n[bold yellow]Simulations-Master gestoppt.[/]");
         }
     }

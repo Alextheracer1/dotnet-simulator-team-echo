@@ -12,6 +12,7 @@ COPY ["nuget.config", "./"]
 COPY ["Simulations-Master/Simulations-Master.csproj", "Simulations-Master/"]
 COPY ["TeamShared/TeamShared.csproj", "TeamShared/"]
 COPY ["TeamConsoleShared/TeamConsoleShared.csproj", "TeamConsoleShared/"]
+COPY ["TeamRabbitMQShared/TeamRabbitMQShared.csproj", "TeamRabbitMQShared/"]
 
 # Restore dependencies
 RUN dotnet restore "Simulations-Master/Simulations-Master.csproj"
@@ -20,6 +21,7 @@ RUN dotnet restore "Simulations-Master/Simulations-Master.csproj"
 COPY ["Simulations-Master/", "Simulations-Master/"]
 COPY ["TeamShared/", "TeamShared/"]
 COPY ["TeamConsoleShared/", "TeamConsoleShared/"]
+COPY ["TeamRabbitMQShared/", "TeamRabbitMQShared/"]
 
 # Build and publish in Release mode
 WORKDIR "/src/Simulations-Master"

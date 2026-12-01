@@ -14,6 +14,7 @@ public class Program
         var engineTests = new SimulationEngineTests();
         var serverTests = new TcpSimulationServerTests();
         var integrationTests = new ServerClientIntegrationTests();
+        var rabbitBridgeTests = new MasterRabbitMqBridgeTests();
 
         int passed = 0;
         int failed = 0;
@@ -120,6 +121,15 @@ public class Program
             () => integrationTests.ClientReconnection_ResumesCommunication_Cleanly());
         await RunAsyncTest("AbruptDisconnect_ServerRemovesClient_AndBarrierContinuesForRemaining",
             () => integrationTests.AbruptDisconnect_ServerRemovesClient_AndBarrierContinuesForRemaining());
+
+        // --- Kategorie 4: RabbitMQ Remote-Steuerung (MasterRabbitMqBridge) ---
+        Console.WriteLine("\n[4] RabbitMQ Remote-Steuerung (MasterRabbitMqBridge):");
+        RunSyncTest("ApplyCommand_StartPauseResume_UpdatesEngineRunningState",
+            () => rabbitBridgeTests.ApplyCommand_StartPauseResume_UpdatesEngineRunningState());
+        RunSyncTest("ApplyCommand_SetTimeStep_SupportsStringAndNumericSeconds",
+            () => rabbitBridgeTests.ApplyCommand_SetTimeStep_SupportsStringAndNumericSeconds());
+        RunSyncTest("ApplyCommand_IgnoresCommandsTargetedAtOtherDevices",
+            () => rabbitBridgeTests.ApplyCommand_IgnoresCommandsTargetedAtOtherDevices());
 
         // --- Gesamtergebnis ---
         Console.WriteLine("\n=================================================================");
