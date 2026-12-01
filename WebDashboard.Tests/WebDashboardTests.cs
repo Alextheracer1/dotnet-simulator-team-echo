@@ -192,4 +192,126 @@ public sealed class WebDashboardTests
         Assert.Equal("[INFO] Simulator started\n[ERR] Broker reconnecting\n", clean);
         Assert.DoesNotContain("\x1B", clean, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void DockerContainerService_FindBestImageForService_ResolvesPreferredAndComposeTags()
+    {
+        var viewerEntry = DockerContainerService.StackCatalog.Single(e => e.ServiceName == "rabbitmq-viewer");
+        var diagnoseEntry = DockerContainerService.StackCatalog.Single(e => e.ServiceName == "modbus-diagnose-client");
+
+        var images = new List<DockerContainerService.RawDockerImage>
+        {
+            new("sha256:111", ["energy-twin-rabbitmq-viewer:latest"], new Dictionary<string, string>()),
+            new("sha256:222", ["dotnet-simulator-team-echo-modbus-diagnose-client:latest"], new Dictionary<string, string>()),
+            new("sha256:333", ["postgres:16"], new Dictionary<string, string>())
+        };
+
+        Assert.Equal(
+            "energy-twin-rabbitmq-viewer:latest",
+            DockerContainerService.FindBestImageForService(images, viewerEntry, "dotnet-simulator-team-echo"));
+
+        Assert.Equal(
+            "dotnet-simulator-team-echo-modbus-diagnose-client:latest",
+            DockerContainerService.FindBestImageForService(images, diagnoseEntry, "dotnet-simulator-team-echo"));
+
+        // Unrelated image list returns null
+        var unrelated = new List<DockerContainerService.RawDockerImage>
+        {
+            new("sha256:333", ["postgres:16"], new Dictionary<string, string>())
+        };
+        Assert.Null(DockerContainerService.FindBestImageForService(unrelated, viewerEntry, "dotnet-simulator-team-echo"));
+    }
+
+    [Fact]
+    public void DockerContainerService_BuildToolContainerCreatePayload_SetsTtyEnvLabelsAndNetwork()
+    {
+        var viewerEntry = DockerContainerService.StackCatalog.Single(e => e.ServiceName == "rabbitmq-viewer");
+        var diagnoseEntry = DockerContainerService.StackCatalog.Single(e => e.ServiceName == "modbus-diagnose-client");
+
+        var viewerPayload = DockerContainerService.BuildToolContainerCreatePayload(
+            viewerEntry,
+            "energy-twin-rabbitmq-viewer:latest",
+            composeProject: "dotnet-simulator-team-echo",
+            networkName: "dotnet-simulator-team-echo_default",
+            rabbitHost: "rabbitmq",
+            rabbitPort: "5672",
+            rabbitUser: "echo",
+            rabbitPass: "secret");
+
+        Assert.Equal("energy-twin-rabbitmq-viewer:latest", viewerPayload["Image"]?.GetValue<string>());
+        Assert.True(viewerPayload["Tty"]?.GetValue<bool>());
+        Assert.True(viewerPayload["OpenStdin"]?.GetValue<bool>());
+        Assert.False(viewerPayload["StdinOnce"]?.GetValue<bool>());
+
+        var viewerEnv = viewerPayload["Env"]!.AsArray().Select(n => n!.GetValue<string>()).ToList();
+        Assert.Contains("TERM=xterm-256color", viewerEnv);
+        Assert.Contains("RABBITMQ_HOST=rabbitmq", viewerEnv);
+        Assert.Contains("RABBITMQ_USER=echo", viewerEnv);
+        Assert.Contains("RABBITMQ_PASS=secret", viewerEnv);
+
+        Assert.Equal("rabbitmq-viewer", viewerPayload["Labels"]?["com.docker.compose.service"]?.GetValue<string>());
+        Assert.Equal("dotnet-simulator-team-echo", viewerPayload["Labels"]?["com.docker.compose.project"]?.GetValue<string>());
+        Assert.Equal("dotnet-simulator-team-echo_default", viewerPayload["HostConfig"]?["NetworkMode"]?.GetValue<string>());
+
+        var diagnosePayload = DockerContainerService.BuildToolContainerCreatePayload(
+            diagnoseEntry,
+            "energy-twin-modbus-diagnose:latest",
+            composeProject: "dotnet-simulator-team-echo",
+            networkName: "dotnet-simulator-team-echo_default");
+
+        var extraHosts = diagnosePayload["HostConfig"]?["ExtraHosts"]?.AsArray().Select(n => n!.GetValue<string>()).ToList();
+        Assert.NotNull(extraHosts);
+        Assert.Contains("host.docker.internal:host-gateway", extraHosts!);
+    }
+
+    [Fact]
+    public void DockerTerminalService_TryParseHttpUpgradeHeader_ExtractsStatusAndPreservesLeftoverPayload()
+    {
+        var raw = Encoding.ASCII.GetBytes(
+            "HTTP/1.1 101 UPGRADED\r\n" +
+            "Content-Type: application/vnd.docker.raw-stream\r\n" +
+            "Connection: Upgrade\r\n" +
+            "Upgrade: tcp\r\n" +
+            "\r\n" +
+            "Ziel-Host [127.0.0.1]: ");
+
+        var ok = DockerTerminalService.TryParseHttpUpgradeHeader(raw, out var endOffset, out var statusCode, out var statusLine);
+
+        Assert.True(ok);
+        Assert.Equal(101, statusCode);
+        Assert.Equal("HTTP/1.1 101 UPGRADED", statusLine);
+        var leftover = Encoding.UTF8.GetString(raw.AsSpan(endOffset));
+        Assert.Equal("Ziel-Host [127.0.0.1]: ", leftover);
+    }
+
+    [Fact]
+    public void DockerTerminalService_DockerStreamDemuxer_HandlesSplitFramesAndNormalizesNewlines()
+    {
+        var msg1 = Encoding.UTF8.GetBytes("Line 1\n");
+        var msg2 = Encoding.UTF8.GetBytes("Line 2\r\nLine 3\n");
+
+        var frame = new byte[8 + msg1.Length + 8 + msg2.Length];
+        frame[0] = 1;
+        BinaryPrimitives.WriteUInt32BigEndian(frame.AsSpan(4, 4), (uint)msg1.Length);
+        msg1.CopyTo(frame, 8);
+
+        var offset = 8 + msg1.Length;
+        frame[offset] = 2;
+        BinaryPrimitives.WriteUInt32BigEndian(frame.AsSpan(offset + 4, 4), (uint)msg2.Length);
+        msg2.CopyTo(frame, offset + 8);
+
+        // Feed in small fragmented chunks to simulate socket fragmentation
+        var demuxer = new DockerTerminalService.DockerStreamDemuxer();
+        using var combined = new MemoryStream();
+        for (var i = 0; i < frame.Length; i += 5)
+        {
+            var len = Math.Min(5, frame.Length - i);
+            var outBytes = demuxer.Feed(frame.AsSpan(i, len));
+            if (outBytes.Length > 0)
+                combined.Write(outBytes);
+        }
+
+        var normalized = DockerTerminalService.NormalizeBareNewlinesForTerminal(combined.ToArray());
+        Assert.Equal("Line 1\r\nLine 2\r\nLine 3\r\n", Encoding.UTF8.GetString(normalized));
+    }
 }

@@ -13,7 +13,7 @@ Dieses Dokument definiert die verbindlichen Richtlinien, Architekturstandards, P
   * **Erzeugern:** Photovoltaik (`PV_Simulator`), Windkraft (`WindTurbine_Simulator`)
   * **Speichern:** Großbatteriespeicher (`Battery`)
   * **Verbrauchern / Ladeinfrastruktur:** 2-Port DC-Schnellladestation (`Dual-Port-Charger`)
-  * **Infrastruktur & Taktung:** Zentraler Zeitgeber (`Simulations-Master`), Realdaten-Wetterdienst (`WeatherSimulator`), Feldbus-Bridge (`ModbusRabbitMqGateway`) und Monitoring (`RabbitMqViewer`, `ModbusDiagnoseClient`).
+  * **Infrastruktur & Taktung:** Zentraler Zeitgeber (`Simulations-Master`), Realdaten-Wetterdienst (`WeatherSimulator`), Feldbus-Bridge (`ModbusRabbitMqGateway`), Monitoring (`RabbitMqViewer`, `ModbusDiagnoseClient`) und Web-Orchestrierung (`WebDashboard` mit Live-Telemetrie & interaktiver Container-Konsole).
 
 ---
 
@@ -91,6 +91,8 @@ Das System basiert auf vier klar voneinander abgegrenzten Kommunikationsmechanis
 | **`ModbusRabbitMqGateway`**| Console App | Modbus Client, RabbitMQ Pub/Sub | Gateway: Pollt Modbus-Register 1502–1505, publiziert via RabbitMQ und leitet Befehle an Modbus weiter. |
 | **`RabbitMqViewer`** | Console App | RabbitMQ Consumer | Interaktiver Live-Monitor und Spectre.Console Dashboard für alle Telemetrieströme. |
 | **`ModbusDiagnoseClient`** | Console App | Modbus Client | Interaktives Testwerkzeug zum manuellen Lesen und Schreiben von Modbus-Registern. |
+| **`WebDashboard`** | Web App (ASP.NET Core + SignalR) | HTTP/WS `8080`, Docker Socket | Zentrales Web-Dashboard (Live-Telemetrie, Remote-Steuerung, Core-/Tools-Container-Management, 100% offline `xterm.js`-Konsole über `/ws/containers/{id}/terminal`). |
+| **`WebDashboard.Tests`** | Unit Tests | – | Automatisierte Tests für `TelemetryStore`, `DockerContainerService` und `DockerTerminalService`. |
 
 ---
 
@@ -145,7 +147,8 @@ Alle Feldgeräte implementieren im Registerkopf (**Holding Registers 1–12**) d
    ```
 3. **Unit Tests ausführen:**
    ```bash
-   DOTNET_CLI_HOME=/tmp/dotnet_home dotnet test TeamRabbitMQShared.Tests/TeamRabbitMQShared.Tests.csproj -m:1
+   DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project TeamRabbitMQShared.Tests/TeamRabbitMQShared.Tests.csproj
+   DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WebDashboard.Tests/WebDashboard.Tests.csproj
    ```
 4. **NuGet-Konfiguration:** Das Repository enthält eine vorkonfigurierte `nuget.config`, die lokale Caches berücksichtigt und deterministische Restores gewährleistet.
 

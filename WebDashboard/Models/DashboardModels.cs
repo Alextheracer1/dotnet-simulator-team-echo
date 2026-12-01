@@ -121,7 +121,9 @@ public sealed record ContainerInfo(
     IReadOnlyList<string> Ports,
     double? CpuPercent,
     double? MemoryUsageMb,
-    double? MemoryLimitMb);
+    double? MemoryLimitMb,
+    bool ImageAvailable = true,
+    bool HasTty = false);
 
 public sealed record ActivityLogEntry(
     DateTimeOffset TimestampUtc,

@@ -25,9 +25,12 @@ services:
       dockerfile: Simulations-Master/Dockerfile
     container_name: energy-twin-simulations-master
     restart: unless-stopped
+    stdin_open: true
+    tty: true
     ports:
       - "${SIMULATION_MASTER_PORT:-1510}:1510"
     environment:
+      TERM: xterm-256color
       SIMULATION_MASTER_PORT: 1510
       SIMULATION_MASTER_TIME_STEP: ${SIMULATION_MASTER_TIME_STEP:-1h}
       SIMULATION_MASTER_AUTO_START: ${SIMULATION_MASTER_AUTO_START:-true}
@@ -42,9 +45,12 @@ services:
       dockerfile: WeatherSimulator/Dockerfile
     container_name: energy-twin-weather-simulator
     restart: unless-stopped
+    stdin_open: true
+    tty: true
     ports:
       - "${WEATHER_SIMULATOR_PORT:-5005}:5005"
     environment:
+      - TERM=xterm-256color
       - ASPNETCORE_URLS=http://+:5005
       - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
       - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
@@ -60,7 +66,10 @@ services:
       dockerfile: Dual-Port-Charger/Dockerfile
     container_name: energy-twin-dual-port-charger
     restart: unless-stopped
+    stdin_open: true
+    tty: true
     environment:
+      - TERM=xterm-256color
       - RABBITMQ_HOST=rabbitmq
       - RABBITMQ_PORT=5672
       - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
@@ -84,7 +93,10 @@ services:
       dockerfile: Battery/Dockerfile
     container_name: energy-twin-battery
     restart: unless-stopped
+    stdin_open: true
+    tty: true
     environment:
+      - TERM=xterm-256color
       - RABBITMQ_HOST=rabbitmq
       - RABBITMQ_PORT=5672
       - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
@@ -110,7 +122,10 @@ services:
       dockerfile: PV_Simulator/Dockerfile
     container_name: energy-twin-pv-simulator
     restart: unless-stopped
+    stdin_open: true
+    tty: true
     environment:
+      - TERM=xterm-256color
       - RABBITMQ_HOST=rabbitmq
       - RABBITMQ_PORT=5672
       - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
@@ -146,6 +161,7 @@ services:
     stdin_open: true
     tty: true
     environment:
+      - TERM=xterm-256color
       - RABBITMQ_HOST=rabbitmq
       - RABBITMQ_PORT=5672
       - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
@@ -177,7 +193,10 @@ services:
       dockerfile: ModbusRabbitMqGateway/Dockerfile
     container_name: energy-twin-modbus-gateway
     restart: unless-stopped
+    stdin_open: true
+    tty: true
     environment:
+      - TERM=xterm-256color
       - RABBITMQ_HOST=rabbitmq
       - RABBITMQ_PORT=5672
       - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
@@ -230,8 +249,9 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
-  # Interaktive Werkzeuge (On-Demand über: docker compose --profile tools run --rm <service>)
+  # Interaktive Werkzeuge (On-Demand über Web-Dashboard oder: docker compose --profile tools run --rm <service>)
   rabbitmq-viewer:
+    image: energy-twin-rabbitmq-viewer:latest
     build:
       context: .
       dockerfile: RabbitMqViewer/Dockerfile
@@ -240,6 +260,7 @@ services:
     stdin_open: true
     tty: true
     environment:
+      - TERM=xterm-256color
       - RABBITMQ_HOST=rabbitmq
       - RABBITMQ_PORT=5672
       - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
@@ -249,6 +270,7 @@ services:
         condition: service_healthy
 
   modbus-diagnose-client:
+    image: energy-twin-modbus-diagnose:latest
     build:
       context: .
       dockerfile: ModbusDiagnoseClient/Dockerfile
@@ -256,6 +278,8 @@ services:
     profiles: ["tools"]
     stdin_open: true
     tty: true
+    environment:
+      - TERM=xterm-256color
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

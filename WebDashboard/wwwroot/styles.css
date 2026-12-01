@@ -899,10 +899,208 @@ html, body {
 .input-num { width: 98px; }
 
 /* Tools CLI cards */
+.tools-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .cli-commands-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.85rem;
+}
+
+.cli-commands-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Interactive Console Panel */
+.console-panel {
+  margin-top: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1.15rem;
+}
+
+.console-panel.console-expanded {
+  position: fixed;
+  inset: 0.75rem;
+  margin-top: 0;
+  z-index: 70;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75);
+  border-color: var(--accent);
+}
+
+.console-panel.console-expanded .terminal-viewport {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.console-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.console-title-group {
+  min-width: 220px;
+}
+
+.console-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.console-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.console-select {
+  min-width: 215px;
+  max-width: 290px;
+}
+
+.mode-toggle {
+  display: inline-flex;
+  background: var(--bg-elev);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 2px;
+  gap: 2px;
+}
+
+.mode-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.26rem 0.58rem;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.mode-btn:hover {
+  color: var(--text);
+}
+
+.mode-btn.active {
+  background: rgba(56, 189, 248, 0.22);
+  color: #bae6fd;
+}
+
+.console-quickbar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  padding: 0.45rem 0.65rem;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  min-height: 36px;
+}
+
+.console-quickbar:empty {
+  display: none;
+}
+
+.quickbar-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+  margin-right: 0.2rem;
+}
+
+.quickbar-hint {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.terminal-viewport {
+  position: relative;
+  height: 500px;
+  min-height: 340px;
+  background: #070b12;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  padding: 0.5rem 0.6rem;
+}
+
+.terminal-viewport-modal {
+  flex: 1;
+  height: 68vh;
+  min-height: 400px;
+  border: none;
+  border-radius: 0;
+}
+
+.terminal-host {
+  width: 100%;
+  height: 100%;
+}
+
+.terminal-host .xterm {
+  height: 100%;
+}
+
+.terminal-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(7, 11, 18, 0.86);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  z-index: 5;
+}
+
+.terminal-overlay-card {
+  max-width: 480px;
+  text-align: center;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 1.2rem 1.4rem;
+  box-shadow: var(--shadow);
+}
+
+.terminal-overlay-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+}
+
+.terminal-overlay-sub {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-bottom: 0.9rem;
+}
+
+.terminal-overlay-actions {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.modal-dialog-terminal {
+  max-width: 1180px;
+  height: 84vh;
 }
 
 .cli-cmd-card {
@@ -1045,12 +1243,13 @@ code {
 @media (max-width: 1180px) {
   .kpi-grid, .overview-devices-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .overview-split, .sim-infra-grid, .sim-devices-grid { grid-template-columns: 1fr; }
-  .containers-grid, .mini-containers-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .containers-grid, .mini-containers-grid, .cli-commands-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 720px) {
   .topbar { padding: 0.75rem 1rem; }
   .main-content { padding: 1rem; }
-  .kpi-grid, .overview-devices-grid, .containers-grid, .mini-containers-grid, .cli-commands-grid { grid-template-columns: 1fr; }
+  .kpi-grid, .overview-devices-grid, .containers-grid, .tools-grid, .mini-containers-grid, .cli-commands-grid, .cli-commands-grid-3 { grid-template-columns: 1fr; }
   .metric-row-4, .metric-row-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .terminal-viewport { height: 380px; }
 }

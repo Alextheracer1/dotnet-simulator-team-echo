@@ -41,6 +41,14 @@ public static class Program
             tests.DockerContainerService_FiltersOnlyEnergyTwinContainers_AndProtectsSelf);
         Run("DemultiplexesLogsAndStripsAnsiCodes",
             tests.DockerContainerService_DemultiplexesLogsAndStripsAnsiCodes);
+        Run("FindBestImageForService_ResolvesPreferredAndComposeTags",
+            tests.DockerContainerService_FindBestImageForService_ResolvesPreferredAndComposeTags);
+        Run("BuildToolContainerCreatePayload_SetsTtyEnvLabelsAndNetwork",
+            tests.DockerContainerService_BuildToolContainerCreatePayload_SetsTtyEnvLabelsAndNetwork);
+        Run("TryParseHttpUpgradeHeader_ExtractsStatusAndPreservesLeftover",
+            tests.DockerTerminalService_TryParseHttpUpgradeHeader_ExtractsStatusAndPreservesLeftoverPayload);
+        Run("DockerStreamDemuxer_HandlesSplitFramesAndNormalizesNewlines",
+            tests.DockerTerminalService_DockerStreamDemuxer_HandlesSplitFramesAndNormalizesNewlines);
 
         Console.WriteLine("=================================================================");
         Console.WriteLine($"Result: {passed}/{passed + failed} passed, {failed} failed.");

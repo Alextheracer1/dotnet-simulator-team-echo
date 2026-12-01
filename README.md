@@ -6,7 +6,7 @@
 [![Modbus TCP](https://img.shields.io/badge/Modbus-TCP%20(Ports%201502--1505)-00599C?style=flat)](https://modbus.org/)
 [![Spectre.Console](https://img.shields.io/badge/UI-Spectre.Console-blue?style=flat)](https://spectreconsole.net/)
 [![Build Status](https://img.shields.io/badge/Build-0%20Errors%20%7C%20Passing-brightgreen?style=flat)](dotNET_Programmierung_2026_Aufgabe_02.slnx)
-[![Tests Passing](https://img.shields.io/badge/Tests-146%2F146%20Passing-success?style=flat)](TeamRabbitMQShared.Tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-157%2F157%20Passing-success?style=flat)](TeamRabbitMQShared.Tests/)
 
 **Energy Twin 2026** ist ein industrienahes, verteiltes Simulationssystem und ein digitaler Zwilling eines modernen Microgrids mit erneuerbaren Erzeugern, Großspeichern und DC-Ladeinfrastruktur. Entwickelt als verteilte .NET 10 Multi-Prozess-Architektur für die Lehrveranstaltung *.NET Programmierung für industrienahe Anwendungen* (Leistungsbeurteilungen **LB02** & **LB03**).
 
@@ -109,13 +109,15 @@ Die Systementwicklung wurde im Team partnerschaftlich nach klaren Modulgrenzen a
 | **`ModbusRabbitMqGateway`**| Console App | Modbus Client, RabbitMQ Pub/Sub | Modbus-Polling-Bridge für alle 4 Feldgeräte (Ports 1502–1505) mit kontinuierlicher Übersetzung in JSON-Telemetrie und Befehlsweiterleitung. | *Alexander Graf* |
 | **`RabbitMqViewer`** | Console App | RabbitMQ Consumer | Interaktiver Live-Monitor mit Spectre.Console-Dashboard für Leistungs-, Energie- und Statusverläufe aller Simulatoren in Echtzeit. | *Alexander Graf* |
 | **`ModbusDiagnoseClient`** | Console App | Modbus TCP Client | Interaktives Diagnose- und Testwerkzeug zum Auslesen beliebiger Modbus-Register, Schreiben von Setpoints und Quittieren von Fehlern. | *Alexander Graf* |
-| **`Simulations-Master`** | Console App | TCP `1510` | Zentraler Taktgeber & Synchronisations-Engine mit Zeitschritt-Barriere, flexibler Schrittweitensteuerung (`1s` bis `7d`) und Tastatur-Steuerung. | *Nazar Burdeinyi* |
+| **`WebDashboard`** | Web App (ASP.NET Core + SignalR) | HTTP/WS `8080`, Docker Socket | Container-Orchestrierung (Core & Tools), Live-Telemetrie & Energiebilanz, Remote-Steuerung (Master & Feldgeräte) sowie eingebettete, 100% offline-fähige `xterm.js`-Konsole für Tools- und Core-Container. | *Alexander Graf* |
+| **`Simulations-Master`** | Console App | TCP `1510`, RabbitMQ | Zentraler Taktgeber & Synchronisations-Engine mit Zeitschritt-Barriere, flexibler Schrittweitensteuerung (`1s` bis `7d`), Tastatur-Steuerung sowie RabbitMQ-Remote-Steuerung (`MasterRabbitMqBridge`). | *Nazar Burdeinyi* |
 | **`Battery`** | Console App | Modbus `1503`, Master-TCP `1510`, RabbitMQ | Großbatteriespeicher (10 kWh, 3 kW Laden / 18 kW Entladen, SOC-Tracking, automatisches Tagesprofil mit Solar- und Netzladung, manuelle Laststeuerung). | *Nazar Burdeinyi* |
 | **`WeatherSimulator`** | Web Minimal API | HTTP `5005`, Master-TCP `1510` | Realdaten-Wetterdienst (8.784 Stunden Salzburg CSV), Haversine-Distanz, lineare Interpolation, astronomischer Sonnenstand, HTTP REST & Snapshot-Push an PV/Wind. | *Nikolas Giesen* |
 | **`PV_Simulator`** | Console App | Modbus `1504`, Master-TCP `1510`, HTTP `6000+`, RabbitMQ | Photovoltaikanlage (Solarstrahlung, Neigung, Azimut, Modul-/Wechselrichtermodell, Schneebedeckung, Wetter-Push-Integration mit lokalem Fallback). | *Nikolas Giesen* |
 | **`WindTurbine_Simulator`**| Console App | Modbus `1505`, Master-TCP `1510`, HTTP `6100+`, RabbitMQ | Windkraftanlage (Vestas V90 3 MW, aerodynamisches Modell, Rotordrehzahl, Pitch-Winkel, Turbulenzmodell, Wetter-Push-Integration mit lokalem Fallback). | *Nikolas Giesen* |
-| **`TeamRabbitMQShared.Tests`**| Testprojekt | – | 9 automatisierte Unit- und Integrationstests für Telemetrie-Mapping, Command-Handling, Routing-Keys und Weather-Push. | *Alexander Graf* |
+| **`TeamRabbitMQShared.Tests`**| Testprojekt | – | 16 automatisierte Unit- und Integrationstests für Telemetrie-Mapping, Command-Handling, Routing-Keys, Logging und Weather-Push. | *Alexander Graf* |
 | **`Dual-Port-Charger.Tests`** | Testprojekt | – | 27 automatisierte Tests für Ladekurven-Interpolation, Port-Physik, Dynamic Load Balancing und Störungsmanagement. | *Alexander Graf* |
+| **`WebDashboard.Tests`** | Testprojekt | – | 8 automatisierte Unit-Tests für Telemetrie-Deduplizierung, Energiebilanz, Docker-Container-Filterung, Tool-Image-Auflösung, Container-Create-Payloads und WebSocket-Terminal-Demuxing. | *Alexander Graf* |
 
 ### 🐳 Vollständige Docker-Containerisierung (`docker-compose.yml`)
 
@@ -124,15 +126,16 @@ Alle Dienste und Werkzeuge des Energy Twin Systems sind containerisiert und übe
 | Dienst / Compose-Service | Container-Name | Dockerfile / Image | Gemappte Ports | Modus / Start |
 | :--- | :--- | :--- | :--- | :--- |
 | **`rabbitmq`** | `energy-twin-rabbitmq` | `rabbitmq:3.13-management-alpine` | `5672:5672`, `15672:15672` | Standard (`docker compose up -d`) |
-| **`simulations-master`** | `energy-twin-simulations-master` | [Simulations-Master/Dockerfile](Simulations-Master/Dockerfile) | `1510:1510` | Standard, `SIMULATION_MASTER_AUTO_START=true` |
-| **`weather-simulator`** | `energy-twin-weather-simulator` | [WeatherSimulator/Dockerfile](WeatherSimulator/Dockerfile) | `5005:5005` | Standard (`aspnet:10.0`), Salzburg-CSV |
-| **`dual-port-charger`** | `energy-twin-dual-port-charger` | [Dual-Port-Charger/Dockerfile](Dual-Port-Charger/Dockerfile) | `1502:1502` | Standard, Auto-Modus |
-| **`battery`** | `energy-twin-battery` | [Battery/Dockerfile](Battery/Dockerfile) | `1503:1503` | Standard, `BATTERY_AUTO_START=true` |
-| **`pv-simulator`** | `energy-twin-pv-simulator` | [PV_Simulator/Dockerfile](PV_Simulator/Dockerfile) | `1504:1504`, `6000:6000` | Standard, `PV_AUTO_START=true` & Weather-Push |
-| **`windturbine-simulator`** | `energy-twin-windturbine` | [WindTurbine_Simulator/Dockerfile](WindTurbine_Simulator/Dockerfile) | `1505:1505`, `6100:6100` | Standard, `WIND_AUTO_START=true` & Weather-Push |
-| **`modbus-rabbitmq-gateway`** | `energy-twin-modbus-gateway` | [ModbusRabbitMqGateway/Dockerfile](ModbusRabbitMqGateway/Dockerfile) | *(internes Polling)* | Standard, pollt alle 4 Feldgeräte-Container |
-| **`rabbitmq-viewer`** | `energy-twin-rabbitmq-viewer` | [RabbitMqViewer/Dockerfile](RabbitMqViewer/Dockerfile) | *(interaktive TUI)* | Profil `tools` (`docker compose --profile tools run --rm rabbitmq-viewer`) |
-| **`modbus-diagnose-client`** | `energy-twin-modbus-diagnose` | [ModbusDiagnoseClient/Dockerfile](ModbusDiagnoseClient/Dockerfile) | *(interaktive CLI)* | Profil `tools` (`docker compose --profile tools run --rm modbus-diagnose-client`) |
+| **`simulations-master`** | `energy-twin-simulations-master` | [Simulations-Master/Dockerfile](Simulations-Master/Dockerfile) | `1510:1510` | Standard, `SIMULATION_MASTER_AUTO_START=true`, TTY |
+| **`weather-simulator`** | `energy-twin-weather-simulator` | [WeatherSimulator/Dockerfile](WeatherSimulator/Dockerfile) | `5005:5005` | Standard (`aspnet:10.0`), Salzburg-CSV, TTY |
+| **`dual-port-charger`** | `energy-twin-dual-port-charger` | [Dual-Port-Charger/Dockerfile](Dual-Port-Charger/Dockerfile) | `1502:1502` | Standard, Auto-Modus, TTY |
+| **`battery`** | `energy-twin-battery` | [Battery/Dockerfile](Battery/Dockerfile) | `1503:1503` | Standard, `BATTERY_AUTO_START=true`, TTY |
+| **`pv-simulator`** | `energy-twin-pv-simulator` | [PV_Simulator/Dockerfile](PV_Simulator/Dockerfile) | `1504:1504`, `6000:6000` | Standard, `PV_AUTO_START=true` & Weather-Push, TTY |
+| **`windturbine-simulator`** | `energy-twin-windturbine` | [WindTurbine_Simulator/Dockerfile](WindTurbine_Simulator/Dockerfile) | `1505:1505`, `6100:6100` | Standard, `WIND_AUTO_START=true` & Weather-Push, TTY |
+| **`modbus-rabbitmq-gateway`** | `energy-twin-modbus-gateway` | [ModbusRabbitMqGateway/Dockerfile](ModbusRabbitMqGateway/Dockerfile) | *(internes Polling)* | Standard, pollt alle 4 Feldgeräte-Container, TTY |
+| **`web-dashboard`** | `energy-twin-web-dashboard` | [WebDashboard/Dockerfile](WebDashboard/Dockerfile) | `8080:8080` | Standard, Live-UI, Docker-Socket-Steuerung & Web-Konsole |
+| **`rabbitmq-viewer`** | `energy-twin-rabbitmq-viewer` | [RabbitMqViewer/Dockerfile](RabbitMqViewer/Dockerfile) (`energy-twin-rabbitmq-viewer:latest`) | *(interaktive TUI)* | Profil `tools` — direkt über Web-Dashboard aktivierbar oder via CLI |
+| **`modbus-diagnose-client`** | `energy-twin-modbus-diagnose` | [ModbusDiagnoseClient/Dockerfile](ModbusDiagnoseClient/Dockerfile) (`energy-twin-modbus-diagnose:latest`) | *(interaktive CLI)* | Profil `tools` — direkt über Web-Dashboard aktivierbar oder via CLI |
 
 ---
 
@@ -142,6 +145,7 @@ Alle Dienste und Werkzeuge des Energy Twin Systems sind containerisiert und übe
 
 | Port | Protokoll | Komponente | Beschreibung |
 | :---: | :---: | :--- | :--- |
+| **`8080`** | HTTP / SignalR / WS | `WebDashboard` | Zentrales Web-Dashboard, Live-Energiebilanz, Container-Orchestrierung & Interaktive Konsole (`http://localhost:8080`) |
 | **`1510`** | TCP (JSON Lines) | `Simulations-Master` | Globaler Zeittakt, Registrierung von `ITimeMasterClient`, Zeitschritt-Barriere |
 | **`5005`** | HTTP REST | `WeatherSimulator` | Wetterdaten-Minimal-API (`GET /api/weather`, `POST /api/weather/register`) |
 | **`6000+`**| HTTP POST | `PV_Simulator` | Dynamischer Callback-Port für Wetterdaten-Push |
@@ -213,26 +217,30 @@ Alle Feldgeräte implementieren im Registerkopf das einheitliche **LB02 Holding-
 * **[Docker](https://www.docker.com/) & Docker Compose** (für den RabbitMQ-Broker)
 * Ein Terminal mit Unterstützung für **UTF-8 & ANSI-Farben** (Windows Terminal, Apple Terminal, iTerm2 oder VS Code Terminal)
 
-### 2. RabbitMQ Broker & Containerisierte Simulatoren starten
-Die gesamte Container-Infrastruktur (alle 8 Kerndienste) wird über das zentrale `docker-compose.yml` gestartet:
+### 2. RabbitMQ Broker, Web Dashboard & Containerisierte Simulatoren starten
+Die gesamte Container-Infrastruktur (alle 9 Kerndienste inklusive Web Dashboard) wird über das zentrale `docker-compose.yml` gestartet:
 ```bash
-# Alle 8 Kerndienste (RabbitMQ, Master, Wetter, Charger, Battery, PV, Windrad & Gateway) starten:
+# Einmalig die Images für die On-Demand-Werkzeuge bauen (für Aktivierung im Web-Dashboard):
+docker compose --profile tools build
+
+# Alle 9 Kerndienste (RabbitMQ, Master, Wetter, Charger, Battery, PV, Windrad, Gateway & Web-Dashboard) starten:
 docker compose up -d --build
 
 # Nur RabbitMQ Broker starten:
 docker compose up -d rabbitmq
 
-# Interaktive Werkzeuge im Container (On-Demand über Profil 'tools'):
+# Optional: Interaktive Werkzeuge direkt im Host-Terminal starten (Profil 'tools'):
 docker compose --profile tools run --rm rabbitmq-viewer
 docker compose --profile tools run --rm modbus-diagnose-client
 ```
+* **Web Dashboard (Live-UI & Interaktive Container-Konsole):** `http://localhost:8080`
 * **Broker:** `localhost:5672` | **Management Web-UI:** `http://localhost:15672` (`guest` / `guest`)
 * **Simulations-Master:** `localhost:1510` | **WeatherSimulator API:** `http://localhost:5005`
 * **Modbus TCP Feldgeräte:** Charger `1502`, Battery `1503`, PV `1504`, Wind `1505`
 * **Weather Callbacks:** PV `6000`, Wind `6100`
 
 ### 3. Solution kompilieren
-Kompilieren Sie alle 18 Projekte der Solution:
+Kompilieren Sie alle 20 Projekte der Solution:
 
 ```bash
 # Unter macOS / Linux (mit IPC-Schutz und festem CLI-Home):
@@ -373,7 +381,7 @@ Alle Konsolenanwendungen sind mit dem einheitlichen `TeamConsoleShared` Theme ge
 
 ## 🧪 Automatisierte Tests & Qualitätssicherung
 
-Das Repository verfügt über 6 dedizierte Test-Suites mit insgesamt **146 automatisierten Tests**:
+Das Repository verfügt über 7 dedizierte Test-Suites mit insgesamt **157 automatisierten Tests**:
 
 | Test-Suite | Tests | Schwerpunkt |
 | :--- | :---: | :--- |
@@ -381,8 +389,9 @@ Das Repository verfügt über 6 dedizierte Test-Suites mit insgesamt **146 autom
 | **`Dual-Port-Charger.Tests`** | 27/27 ✅ | Ladekurven-Interpolation, Port-Physik, Dynamic Load Balancing & Störungsmanagement |
 | **`Battery.Tests`** | 34/34 ✅ | Batteriemodell, Hardware-Grenzwerte, AutoScenario & SimulationHistory |
 | **`WindTurbine_Simulator.Tests`** | 35/35 ✅ | Aerodynamikmodell, Pitch/RPM, Energieberechnung & Master-Client-Protokoll |
-| **`Simulations-Master.Tests`** | 26/26 ✅ | Virtuelle Uhr, TCP-Server, Zeitschritt-Barriere & Server-/Client-Integration |
+| **`Simulations-Master.Tests`** | 29/29 ✅ | Virtuelle Uhr, TCP-Server, Zeitschritt-Barriere, Integration & `MasterRabbitMqBridge` |
 | **`WeatherSimulator.IntegrationTests`** | 8/8 ✅ | Echte HTTP-Kestrel-Endpunkte (`/health`, `/api/weather`, `/api/weather/register`) |
+| **`WebDashboard.Tests`** | 8/8 ✅ | Telemetrie-Deduplizierung, Energiebilanz, Docker-Filter/Self-Protection, Tool-Container-Create & Terminal-Stream-Demuxing |
 
 ```bash
 DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project TeamRabbitMQShared.Tests/TeamRabbitMQShared.Tests.csproj
@@ -391,6 +400,7 @@ DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project Battery.Tests/B
 DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WindTurbine_Simulator.Tests/WindTurbine_Simulator.Tests.csproj
 DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project Simulations-Master.Tests/Simulations-Master.Tests.csproj
 DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WeatherSimulator.IntegrationTests/WeatherSimulator.IntegrationTests.csproj
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WebDashboard.Tests/WebDashboard.Tests.csproj
 ```
 
 ---
@@ -399,8 +409,8 @@ DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WeatherSimulato
 
 ```text
 .
-├── dotNET_Programmierung_2026_Aufgabe_02.slnx  # .NET 10 Solution mit allen 18 Projekten
-├── docker-compose.yml                          # RabbitMQ Broker Setup (Ports 5672, 15672)
+├── dotNET_Programmierung_2026_Aufgabe_02.slnx  # .NET 10 Solution mit allen 20 Projekten
+├── docker-compose.yml                          # Vollständiger Docker-Compose-Stack (9 Core-Dienste + 2 Tools)
 ├── nuget.config                                # Vorkonfigurierte deterministische Package-Quellen
 ├── AGENTS.md                                   # Onboarding- & Entwickler-Richtlinien für LLM/Entwickler
 ├── PROJECT_CONTEXT.md                          # Umfassender Architektur- & Protokoll-Kontext
@@ -408,7 +418,7 @@ DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WeatherSimulato
 ├── start-all.sh / start-all.bat / start-all.ps1 # Schnellstarter im Root
 ├── scripts/                                    # Automatisierte Start- & Orchestrierungsskripte
 │
-├── Simulations-Master/                         # Zentraler Zeittaktgeber (TCP 1510)
+├── Simulations-Master/                         # Zentraler Zeittaktgeber (TCP 1510, RabbitMQ-Steuerung)
 ├── WeatherSimulator/                           # Realdaten-Wetterdienst & HTTP-Push (HTTP 5005)
 │
 ├── Dual-Port-Charger/                          # DC-Schnellladestation (Modbus 1502)
@@ -420,11 +430,13 @@ DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WeatherSimulato
 ├── ModbusRabbitMqGateway/                      # Feldbus-Bridge (Modbus Polling <-> RabbitMQ)
 ├── RabbitMqViewer/                             # Spectre.Console Live-Monitoring Dashboard
 ├── ModbusDiagnoseClient/                       # Interaktives Modbus-Inspektions-Tool
+├── WebDashboard/                               # ASP.NET Core Web-Dashboard (Port 8080, SignalR, Docker & Offline-xterm.js)
+├── WebDashboard.Tests/                         # 8 Unit-Tests für WebDashboard, Docker & Terminal-Bridge
 │
 ├── TeamShared/                                 # Gemeinsame Modbus- & Master-Protokoll-Bibliothek
 ├── TeamConsoleShared/                          # Spectre.Console UI-Komponenten & Themes
 ├── TeamRabbitMQShared/                         # RabbitMQ Publisher, Consumer, DTOs & Mappings
-├── TeamRabbitMQShared.Tests/                   # 9 Tests für Messaging & Wetter-Integration
+├── TeamRabbitMQShared.Tests/                   # 16 Tests für Messaging, Logging & Wetter-Integration
 │
 └── docs/                                       # Detaillierte Dokumentation & Tutorials
     ├── README.md                               # Zentrale Dokumentationsübersicht

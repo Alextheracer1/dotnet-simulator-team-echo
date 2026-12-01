@@ -16,6 +16,18 @@
       containerName: "",
       rawLines: [],
       timerId: null
+    },
+    toolsConsole: {
+      selectedService: "rabbitmq-viewer",
+      mode: "attach",
+      expanded: false
+    },
+    consoleModal: {
+      open: false,
+      serviceName: null,
+      containerId: null,
+      displayName: "",
+      mode: "attach"
     }
   };
 
@@ -179,6 +191,8 @@
     });
     if (tabName === "overview") {
       requestAnimationFrame(drawChart);
+    } else if (tabName === "tools") {
+      requestAnimationFrame(() => toolsTerminal.fit());
     }
   }
 
@@ -289,6 +303,7 @@
           </div>
           <div style="display:flex;align-items:center;gap:0.4rem;">
             ${badge}
+            ${c.state === "running" ? `<button class="btn btn-xs btn-primary" data-modal-console-id="${escapeHtml(c.id || c.serviceName)}" data-modal-console-service="${escapeHtml(c.serviceName)}" data-modal-console-name="${escapeHtml(c.displayName)}">Console</button>` : ""}
             ${c.state !== "not_created" ? `<button class="btn btn-xs btn-ghost" data-logs-id="${escapeHtml(c.id || c.serviceName)}" data-logs-name="${escapeHtml(c.displayName)}">Logs</button>` : ""}
           </div>
         </div>
@@ -566,7 +581,8 @@
   function renderContainersTabs(snap) {
     $("dockerBannerStatus").textContent = snap.connections.dockerStatusMessage || "Docker status unknown";
     $("coreContainersGrid").innerHTML = (snap.coreContainers || []).map(renderContainerCard).join("");
-    $("toolContainersGrid").innerHTML = (snap.toolContainers || []).map(renderContainerCard).join("");
+    $("toolContainersGrid").innerHTML = (snap.toolContainers || []).map(renderToolContainerCard).join("");
+    syncToolsConsoleSelectors(snap);
   }
 
   function renderContainerCard(c) {
@@ -604,9 +620,66 @@
             <button class="btn btn-sm btn-danger" data-container-act="stop" data-container-id="${escapeHtml(targetId)}" ${!isRunning || isBusy ? "disabled" : ""}>⏹ Stop</button>
             <button class="btn btn-sm btn-warning" data-container-act="restart" data-container-id="${escapeHtml(targetId)}" ${isBusy ? "disabled" : ""}>↻ Restart</button>
           ` : ""}
+          ${isRunning ? `
+            <button class="btn btn-sm btn-primary" data-modal-console-id="${escapeHtml(targetId)}" data-modal-console-service="${escapeHtml(c.serviceName)}" data-modal-console-name="${escapeHtml(c.displayName)}">💻 Console</button>
+          ` : ""}
           ${!isNotCreated ? `
             <button class="btn btn-sm btn-ghost" data-logs-id="${escapeHtml(targetId)}" data-logs-name="${escapeHtml(c.displayName)}">📄 Logs</button>
           ` : `<span class="empty-hint">Not created via Compose yet</span>`}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderToolContainerCard(c) {
+    const targetId = c.id || c.serviceName;
+    const isBusy = state.busyContainers.has(c.serviceName) || state.busyContainers.has(targetId);
+    const isRunning = c.state === "running";
+    const isNotCreated = c.state === "not_created";
+    const imageReady = c.imageAvailable !== false;
+    const cpuText = c.cpuPercent !== null && c.cpuPercent !== undefined ? `${fmtNum(c.cpuPercent, 1)}%` : "—";
+    const memText = c.memoryUsageMb !== null && c.memoryUsageMb !== undefined ? `${fmtNum(c.memoryUsageMb, 0)} MB` : "—";
+
+    let badge;
+    if (isRunning) {
+      badge = `<span class="status-badge badge-ok">Active</span>`;
+    } else if (isNotCreated && !imageReady) {
+      badge = `<span class="status-badge badge-warn">Image Not Built</span>`;
+    } else if (isNotCreated) {
+      badge = `<span class="status-badge badge-muted">Inactive</span>`;
+    } else {
+      badge = `<span class="status-badge badge-muted">Stopped</span>`;
+    }
+
+    const dockerReady = state.snapshot?.connections?.dockerAvailable !== false;
+
+    return `
+      <div class="container-card">
+        <div class="container-card-top">
+          <div>
+            <div class="container-name">${escapeHtml(c.displayName)}</div>
+            <div class="container-sub">${escapeHtml(c.name)} · <span class="role-tag">${escapeHtml(c.roleGroup)}</span></div>
+          </div>
+          ${badge}
+        </div>
+        <div class="container-desc">${escapeHtml(c.description)}</div>
+        <div class="container-meta-grid">
+          <div class="kv-item"><div class="kv-k">Status</div><div class="kv-v">${escapeHtml(c.status || c.state)}</div></div>
+          <div class="kv-item"><div class="kv-k">Image</div><div class="kv-v">${escapeHtml(c.image || (imageReady ? "Ready" : "Not built"))}</div></div>
+          <div class="kv-item"><div class="kv-k">CPU</div><div class="kv-v">${cpuText}</div></div>
+          <div class="kv-item"><div class="kv-k">Memory</div><div class="kv-v">${memText}</div></div>
+        </div>
+        <div class="container-actions">
+          ${isRunning ? `
+            <button class="btn btn-sm btn-danger" data-tool-act="deactivate" data-tool-service="${escapeHtml(c.serviceName)}" ${isBusy || !dockerReady ? "disabled" : ""}>⏹ Deactivate</button>
+            <button class="btn btn-sm btn-primary" data-tools-open-console="${escapeHtml(c.serviceName)}" ${isBusy ? "disabled" : ""}>💻 Open Console</button>
+            <button class="btn btn-sm btn-warning" data-container-act="restart" data-container-id="${escapeHtml(targetId)}" ${isBusy ? "disabled" : ""}>↻ Restart</button>
+            <button class="btn btn-sm btn-ghost" data-logs-id="${escapeHtml(targetId)}" data-logs-name="${escapeHtml(c.displayName)}">📄 Logs</button>
+          ` : `
+            <button class="btn btn-sm btn-success" data-tool-act="activate" data-tool-service="${escapeHtml(c.serviceName)}" ${isBusy || !dockerReady ? "disabled" : ""}>▶ Activate</button>
+            <button class="btn btn-sm btn-primary" data-tool-act="activate-connect" data-tool-service="${escapeHtml(c.serviceName)}" ${isBusy || !dockerReady ? "disabled" : ""}>💻 Activate &amp; Console</button>
+            ${!isNotCreated ? `<button class="btn btn-sm btn-ghost" data-logs-id="${escapeHtml(targetId)}" data-logs-name="${escapeHtml(c.displayName)}">📄 Logs</button>` : ""}
+          `}
         </div>
       </div>
     `;
@@ -876,6 +949,564 @@
     if (wasAtBottom) out.scrollTop = out.scrollHeight;
   }
 
+  // --- Interactive Terminal Controller (Offline xterm.js + Docker WebSocket) ---
+  const XTERM_THEME = {
+    background: "#070b12",
+    foreground: "#e6edf7",
+    cursor: "#38bdf8",
+    cursorAccent: "#070b12",
+    selectionBackground: "rgba(56, 189, 248, 0.3)",
+    black: "#0f172a",
+    red: "#f87171",
+    green: "#4ade80",
+    yellow: "#facc15",
+    blue: "#60a5fa",
+    magenta: "#c084fc",
+    cyan: "#22d3ee",
+    white: "#e2e8f0",
+    brightBlack: "#64748b",
+    brightRed: "#fca5a5",
+    brightGreen: "#86efac",
+    brightYellow: "#fde047",
+    brightBlue: "#93c5fd",
+    brightMagenta: "#d8b4fe",
+    brightCyan: "#67e8f9",
+    brightWhite: "#f8fafc"
+  };
+
+  function createTerminalController(opts) {
+    let term = null;
+    let fitAddon = null;
+    let socket = null;
+    let resizeObserver = null;
+    let resizeDebounce = null;
+    let connected = false;
+    let interactive = false;
+    let activeTarget = null;
+    let activeMode = "attach";
+    let sessionSeq = 0;
+
+    function ensureInitialized() {
+      if (term) return true;
+      const hostEl = $(opts.hostId);
+      if (!hostEl) return false;
+      if (typeof window.Terminal !== "function") {
+        hostEl.innerHTML = `<div class="empty-hint" style="padding:1rem;">xterm.js failed to load from /vendor/xterm/.</div>`;
+        return false;
+      }
+
+      term = new window.Terminal({
+        cursorBlink: true,
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
+        fontSize: 13,
+        lineHeight: 1.2,
+        scrollback: 3000,
+        convertEol: false,
+        theme: XTERM_THEME
+      });
+
+      if (window.FitAddon && typeof window.FitAddon.FitAddon === "function") {
+        fitAddon = new window.FitAddon.FitAddon();
+        term.loadAddon(fitAddon);
+      }
+
+      term.open(hostEl);
+      term.onData((data) => {
+        if (socket && socket.readyState === WebSocket.OPEN && interactive) {
+          socket.send(JSON.stringify({ type: "input", data }));
+        }
+      });
+
+      if (typeof ResizeObserver === "function") {
+        resizeObserver = new ResizeObserver(() => {
+          clearTimeout(resizeDebounce);
+          resizeDebounce = setTimeout(() => fit(), 60);
+        });
+        resizeObserver.observe(hostEl);
+      }
+
+      fit();
+      return true;
+    }
+
+    function fit() {
+      if (!term || !fitAddon) return { cols: 120, rows: 32 };
+      const hostEl = $(opts.hostId);
+      if (!hostEl || hostEl.clientWidth <= 0 || hostEl.clientHeight <= 0) {
+        return { cols: term.cols || 120, rows: term.rows || 32 };
+      }
+      try {
+        fitAddon.fit();
+      } catch {}
+
+      const cols = Math.max(40, term.cols || 120);
+      const rows = Math.max(12, term.rows || 32);
+      if (socket && socket.readyState === WebSocket.OPEN && connected) {
+        socket.send(JSON.stringify({ type: "resize", cols, rows }));
+      }
+      return { cols, rows };
+    }
+
+    function setUiState(statusLabel, badgeClass, subtitleText) {
+      if (opts.onStateChange) {
+        opts.onStateChange({
+          connected,
+          interactive,
+          statusLabel,
+          badgeClass,
+          subtitleText,
+          target: activeTarget,
+          mode: activeMode
+        });
+      }
+    }
+
+    function disconnect(silent = false) {
+      sessionSeq++;
+      const prevSocket = socket;
+      socket = null;
+      const wasConnected = connected;
+      connected = false;
+      interactive = false;
+
+      if (prevSocket) {
+        prevSocket.onopen = null;
+        prevSocket.onmessage = null;
+        prevSocket.onerror = null;
+        prevSocket.onclose = null;
+        try {
+          if (prevSocket.readyState === WebSocket.OPEN || prevSocket.readyState === WebSocket.CONNECTING) {
+            prevSocket.close(1000, "Client disconnected");
+          }
+        } catch {}
+      }
+
+      if (!silent && wasConnected && term) {
+        term.write("\r\n\x1b[90m[Console session disconnected]\x1b[0m\r\n");
+      }
+
+      setUiState("Disconnected", "badge-muted", null);
+    }
+
+    function connect(targetId, mode, displayName) {
+      if (!ensureInitialized()) return;
+      disconnect(true);
+
+      const mySeq = ++sessionSeq;
+      activeTarget = targetId;
+      activeMode = mode === "exec" ? "exec" : "attach";
+      connected = false;
+      interactive = false;
+
+      term.reset();
+      const { cols, rows } = fit();
+      const modeLabel = activeMode === "exec" ? "Shell (/bin/sh)" : "App Console";
+      setUiState("Connecting…", "badge-warn", `Connecting to ${displayName || targetId} (${modeLabel})…`);
+
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const url = `${proto}//${location.host}/ws/containers/${encodeURIComponent(targetId)}/terminal?mode=${encodeURIComponent(activeMode)}&cols=${cols}&rows=${rows}`;
+
+      let wsConn;
+      try {
+        wsConn = new WebSocket(url);
+        wsConn.binaryType = "arraybuffer";
+      } catch (err) {
+        term.writeln(`\x1b[31mFailed to open WebSocket: ${err.message}\x1b[0m`);
+        setUiState("Error", "badge-err", err.message);
+        return;
+      }
+
+      socket = wsConn;
+
+      wsConn.onopen = () => {
+        if (mySeq !== sessionSeq) return;
+        connected = true;
+        setUiState("Connected", "badge-ok", `${displayName || targetId} · ${modeLabel}`);
+        requestAnimationFrame(() => {
+          fit();
+          term.focus();
+        });
+      };
+
+      wsConn.onmessage = (evt) => {
+        if (mySeq !== sessionSeq) return;
+        if (evt.data instanceof ArrayBuffer) {
+          term.write(new Uint8Array(evt.data));
+          return;
+        }
+        if (typeof evt.data === "string") {
+          let msg;
+          try { msg = JSON.parse(evt.data); } catch { return; }
+
+          if (msg.type === "meta") {
+            connected = true;
+            interactive = Boolean(msg.openStdin);
+            const detail = msg.mode === "exec"
+              ? `${msg.containerName} · Interactive Shell (/bin/sh)`
+              : msg.tty
+                ? `${msg.containerName} · Interactive App Console (TTY)`
+                : `${msg.containerName} · Live Output Stream (Non-TTY)`;
+            setUiState(msg.tty || msg.mode === "exec" ? "Connected (TTY)" : "Connected (Stream)", "badge-ok", detail);
+
+            if (!msg.tty && msg.mode === "attach") {
+              term.writeln("\x1b[33m[Non-TTY container — showing live stdout/stderr stream. Switch to 'Shell (/bin/sh)' for interactive commands.]\x1b[0m\r\n");
+            }
+            requestAnimationFrame(() => {
+              fit();
+              term.focus();
+            });
+          } else if (msg.type === "error") {
+            term.writeln(`\r\n\x1b[31m[Error] ${msg.message}\x1b[0m`);
+            setUiState("Error", "badge-err", msg.message);
+            showToast(msg.message, false);
+          }
+        }
+      };
+
+      wsConn.onerror = () => {
+        if (mySeq !== sessionSeq) return;
+        setUiState("Error", "badge-err", "WebSocket connection failed.");
+      };
+
+      wsConn.onclose = (evt) => {
+        if (mySeq !== sessionSeq) return;
+        const wasConnected = connected;
+        socket = null;
+        connected = false;
+        interactive = false;
+        if (wasConnected && term) {
+          const reason = evt.reason ? ` (${evt.reason})` : "";
+          term.write(`\r\n\x1b[90m[Session closed${reason}]\x1b[0m\r\n`);
+        }
+        setUiState("Disconnected", "badge-muted", null);
+      };
+    }
+
+    function sendInput(data) {
+      if (!socket || socket.readyState !== WebSocket.OPEN) {
+        showToast("Console is not connected.", false);
+        return false;
+      }
+      if (!interactive) {
+        showToast("This stream is read-only (non-TTY). Switch to Shell (/bin/sh) for input.", false);
+        return false;
+      }
+      socket.send(JSON.stringify({ type: "input", data }));
+      if (term) term.focus();
+      return true;
+    }
+
+    function clear() {
+      if (term) {
+        term.clear();
+        term.focus();
+      }
+    }
+
+    function focus() {
+      if (term) term.focus();
+    }
+
+    return {
+      connect,
+      disconnect,
+      sendInput,
+      clear,
+      fit,
+      focus,
+      isConnected: () => connected,
+      isInteractive: () => interactive,
+      getActiveTarget: () => activeTarget,
+      getActiveMode: () => activeMode
+    };
+  }
+
+  function findContainerByServiceOrId(idOrService) {
+    if (!state.snapshot || !idOrService) return null;
+    const all = [...(state.snapshot.toolContainers || []), ...(state.snapshot.coreContainers || [])];
+    return all.find((c) =>
+      c.serviceName === idOrService ||
+      c.id === idOrService ||
+      c.name === idOrService) || null;
+  }
+
+  function renderQuickBar(elId, serviceName, mode, scope) {
+    const bar = $(elId);
+    if (!bar) return;
+
+    if (mode === "exec") {
+      bar.innerHTML = `
+        <span class="quickbar-label">Shell Shortcuts</span>
+        <button class="btn btn-xs btn-ghost" data-term-scope="${scope}" data-term-send="ls -la" data-term-enter="true">ls -la</button>
+        <button class="btn btn-xs btn-ghost" data-term-scope="${scope}" data-term-send="env | sort" data-term-enter="true">env</button>
+        <button class="btn btn-xs btn-ghost" data-term-scope="${scope}" data-term-send="exit" data-term-enter="true">exit</button>
+        <span class="quickbar-hint">Interactive POSIX shell inside container</span>
+      `;
+      return;
+    }
+
+    if (serviceName === "rabbitmq-viewer") {
+      bar.innerHTML = `
+        <span class="quickbar-label">Viewer Hotkeys</span>
+        <button class="btn btn-xs btn-primary" data-term-scope="${scope}" data-term-send="c">C · Send Test Cmd</button>
+        <button class="btn btn-xs btn-ghost" data-term-scope="${scope}" data-term-send="r">R · Reset List</button>
+        <button class="btn btn-xs btn-danger" data-term-scope="${scope}" data-term-send="q">Q · Quit Viewer</button>
+        <span class="quickbar-hint">Or type keys directly inside the terminal</span>
+      `;
+      return;
+    }
+
+    if (serviceName === "modbus-diagnose-client") {
+      bar.innerHTML = `
+        <span class="quickbar-label">Send Docker Host</span>
+        <button class="btn btn-xs btn-primary" data-term-scope="${scope}" data-term-send="dual-port-charger" data-term-enter="true" title="Send host dual-port-charger + Enter">dual-port-charger</button>
+        <button class="btn btn-xs btn-primary" data-term-scope="${scope}" data-term-send="battery" data-term-enter="true" title="Send host battery + Enter">battery</button>
+        <button class="btn btn-xs btn-primary" data-term-scope="${scope}" data-term-send="pv-simulator" data-term-enter="true" title="Send host pv-simulator + Enter">pv-simulator</button>
+        <button class="btn btn-xs btn-primary" data-term-scope="${scope}" data-term-send="windturbine-simulator" data-term-enter="true" title="Send host windturbine-simulator + Enter">windturbine-simulator</button>
+        <span class="quickbar-label" style="margin-left:0.35rem;">Ports</span>
+        <button class="btn btn-xs btn-ghost" data-term-scope="${scope}" data-term-send="1502" data-term-enter="true">1502</button>
+        <button class="btn btn-xs btn-ghost" data-term-scope="${scope}" data-term-send="1503" data-term-enter="true">1503</button>
+        <button class="btn btn-xs btn-ghost" data-term-scope="${scope}" data-term-send="1504" data-term-enter="true">1504</button>
+        <button class="btn btn-xs btn-ghost" data-term-scope="${scope}" data-term-send="1505" data-term-enter="true">1505</button>
+      `;
+      return;
+    }
+
+    if (serviceName === "simulations-master") {
+      bar.innerHTML = `
+        <span class="quickbar-label">Master Hotkeys</span>
+        <button class="btn btn-xs btn-success" data-term-scope="${scope}" data-term-send="s">S · Start</button>
+        <button class="btn btn-xs btn-warning" data-term-scope="${scope}" data-term-send="p">P · Pause</button>
+        <button class="btn btn-xs btn-primary" data-term-scope="${scope}" data-term-send="r">R · Resume</button>
+        <button class="btn btn-xs btn-ghost" data-term-scope="${scope}" data-term-send="-">− Step</button>
+        <button class="btn btn-xs btn-ghost" data-term-scope="${scope}" data-term-send="+">+ Step</button>
+      `;
+      return;
+    }
+
+    bar.innerHTML = `
+      <span class="quickbar-hint">Tip: Click inside the terminal to type directly. Use <strong>App Console</strong> for live TUI output or <strong>Shell (/bin/sh)</strong> for container diagnostics.</span>
+    `;
+  }
+
+  const toolsTerminal = createTerminalController({
+    hostId: "toolsTerminalHost",
+    onStateChange: (info) => {
+      const badge = $("toolsConsoleBadge");
+      badge.className = `status-badge ${info.badgeClass}`;
+      badge.textContent = info.statusLabel;
+
+      if (info.subtitleText) {
+        $("toolsConsoleSubtitle").textContent = info.subtitleText;
+      }
+
+      $("btnToolsConsoleDisconnect").disabled = !info.connected;
+      $("btnToolsConsoleCtrlC").disabled = !(info.connected && info.interactive);
+      $("btnToolsConsoleConnect").textContent = info.connected ? "↻ Reconnect" : "▶ Connect";
+      updateToolsConsoleOverlay();
+    }
+  });
+
+  const modalTerminal = createTerminalController({
+    hostId: "modalTerminalHost",
+    onStateChange: (info) => {
+      const badge = $("modalConsoleBadge");
+      badge.className = `status-badge ${info.badgeClass}`;
+      badge.textContent = info.statusLabel;
+      if (info.subtitleText) {
+        $("consoleModalSubtitle").textContent = info.subtitleText;
+      }
+      $("btnModalConsoleCtrlC").disabled = !(info.connected && info.interactive);
+    }
+  });
+
+  function syncToolsConsoleSelectors(snap) {
+    const select = $("toolsConsoleTarget");
+    if (!select) return;
+
+    const tools = snap.toolContainers || [];
+    const core = snap.coreContainers || [];
+    const currentVal = state.toolsConsole.selectedService || tools[0]?.serviceName || core[0]?.serviceName || "";
+
+    const buildOption = (c) => {
+      const stateTag = c.state === "running"
+        ? "● Active"
+        : c.state === "not_created"
+          ? (c.imageAvailable === false ? "○ Not Built" : "○ Inactive")
+          : "○ Stopped";
+      return `<option value="${escapeHtml(c.serviceName)}" ${c.serviceName === currentVal ? "selected" : ""}>${escapeHtml(c.displayName)} (${stateTag})</option>`;
+    };
+
+    const nextHtml = `
+      <optgroup label="Tools (On-Demand)">
+        ${tools.map(buildOption).join("")}
+      </optgroup>
+      <optgroup label="Core Containers">
+        ${core.map(buildOption).join("")}
+      </optgroup>
+    `;
+
+    // Avoid disturbing an open native select dropdown while focused
+    if (document.activeElement !== select) {
+      select.innerHTML = nextHtml;
+      select.value = currentVal;
+    }
+
+    renderQuickBar("toolsConsoleQuickBar", currentVal, state.toolsConsole.mode, "tools");
+    updateToolsConsoleOverlay();
+  }
+
+  function updateToolsConsoleOverlay() {
+    const overlay = $("toolsTerminalOverlay");
+    if (!overlay) return;
+
+    if (toolsTerminal.isConnected()) {
+      overlay.classList.add("hidden");
+      return;
+    }
+
+    overlay.classList.remove("hidden");
+    const target = findContainerByServiceOrId(state.toolsConsole.selectedService);
+    const titleEl = $("toolsOverlayTitle");
+    const subEl = $("toolsOverlaySub");
+    const actionsEl = $("toolsOverlayActions");
+
+    if (!target) {
+      titleEl.textContent = "Select a container to attach";
+      subEl.textContent = "Choose any Tool or Core container above to open a live interactive terminal.";
+      actionsEl.innerHTML = "";
+      return;
+    }
+
+    if (target.state === "running") {
+      titleEl.textContent = `${target.displayName} is running`;
+      subEl.textContent = `Ready to attach in ${state.toolsConsole.mode === "exec" ? "Shell (/bin/sh)" : "App Console"} mode.`;
+      actionsEl.innerHTML = `
+        <button class="btn btn-success" id="btnOverlayConnect">▶ Connect Console</button>
+      `;
+    } else if (target.category === "tools") {
+      if (target.state === "not_created" && target.imageAvailable === false) {
+        titleEl.textContent = `${target.displayName} image not built yet`;
+        subEl.innerHTML = `Build once on the host with <code>docker compose --profile tools build</code>, then click Activate.`;
+        actionsEl.innerHTML = `
+          <button class="btn btn-ghost" data-copy="docker compose --profile tools build">Copy Build Command</button>
+          <button class="btn btn-success" data-tool-act="activate-connect" data-tool-service="${escapeHtml(target.serviceName)}">▶ Try Activate</button>
+        `;
+      } else {
+        titleEl.textContent = `${target.displayName} is inactive`;
+        subEl.textContent = "Activate the tool container to attach its live interactive terminal right here.";
+        actionsEl.innerHTML = `
+          <button class="btn btn-success" data-tool-act="activate-connect" data-tool-service="${escapeHtml(target.serviceName)}">▶ Activate &amp; Connect</button>
+        `;
+      }
+    } else {
+      titleEl.textContent = `${target.displayName} is ${target.state}`;
+      subEl.textContent = "Start the container first to attach an interactive console.";
+      actionsEl.innerHTML = target.state !== "not_created" && !target.isProtected
+        ? `<button class="btn btn-success" data-container-act="start" data-container-id="${escapeHtml(target.id || target.serviceName)}">▶ Start Container</button>`
+        : "";
+    }
+  }
+
+  function connectToolsConsole() {
+    const service = state.toolsConsole.selectedService;
+    const target = findContainerByServiceOrId(service);
+    if (!target) {
+      showToast("Select a container first.", false);
+      return;
+    }
+    if (target.state !== "running") {
+      showToast(`${target.displayName} is not running. Activate or start it first.`, false);
+      updateToolsConsoleOverlay();
+      return;
+    }
+    renderQuickBar("toolsConsoleQuickBar", target.serviceName, state.toolsConsole.mode, "tools");
+    toolsTerminal.connect(target.id || target.serviceName, state.toolsConsole.mode, target.displayName);
+  }
+
+  function setToolsConsoleMode(mode) {
+    state.toolsConsole.mode = mode === "exec" ? "exec" : "attach";
+    document.querySelectorAll("#toolsConsoleModeToggle .mode-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.consoleMode === state.toolsConsole.mode);
+    });
+    renderQuickBar("toolsConsoleQuickBar", state.toolsConsole.selectedService, state.toolsConsole.mode, "tools");
+    if (toolsTerminal.isConnected()) {
+      connectToolsConsole();
+    } else {
+      updateToolsConsoleOverlay();
+    }
+  }
+
+  async function handleToolActivation(serviceName, mode) {
+    state.busyContainers.add(serviceName);
+    if (state.snapshot) renderContainersTabs(state.snapshot);
+
+    try {
+      if (mode === "deactivate") {
+        const currentTarget = findContainerByServiceOrId(toolsTerminal.getActiveTarget());
+        if (toolsTerminal.isConnected() && currentTarget?.serviceName === serviceName) {
+          toolsTerminal.disconnect();
+        }
+        await apiPost(`/api/tools/${encodeURIComponent(serviceName)}/deactivate`);
+      } else {
+        const res = await apiPost(`/api/tools/${encodeURIComponent(serviceName)}/activate`);
+        const snapRes = await fetch("/api/snapshot");
+        if (snapRes.ok) applySnapshot(await snapRes.json());
+
+        if (res.ok && res.data?.success && mode === "activate-connect") {
+          state.toolsConsole.selectedService = serviceName;
+          const select = $("toolsConsoleTarget");
+          if (select) select.value = serviceName;
+          setToolsConsoleMode("attach");
+          connectToolsConsole();
+          $("toolsConsolePanel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      }
+    } finally {
+      state.busyContainers.delete(serviceName);
+      if (state.snapshot) renderContainersTabs(state.snapshot);
+    }
+  }
+
+  function openConsoleModal(containerId, serviceName, displayName) {
+    state.consoleModal.open = true;
+    state.consoleModal.containerId = containerId;
+    state.consoleModal.serviceName = serviceName;
+    state.consoleModal.displayName = displayName;
+    state.consoleModal.mode = "attach";
+
+    $("consoleModalTitle").textContent = `Console · ${displayName}`;
+    $("consoleModalSubtitle").textContent = "Connecting…";
+    document.querySelectorAll("#modalConsoleModeToggle .mode-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.modalConsoleMode === "attach");
+    });
+
+    renderQuickBar("modalConsoleQuickBar", serviceName, "attach", "modal");
+    $("consoleModal").classList.remove("hidden");
+
+    requestAnimationFrame(() => {
+      modalTerminal.connect(containerId, "attach", displayName);
+    });
+  }
+
+  function closeConsoleModal() {
+    state.consoleModal.open = false;
+    state.consoleModal.containerId = null;
+    state.consoleModal.serviceName = null;
+    modalTerminal.disconnect(true);
+    $("consoleModal").classList.add("hidden");
+  }
+
+  function setModalConsoleMode(mode) {
+    if (!state.consoleModal.open || !state.consoleModal.containerId) return;
+    state.consoleModal.mode = mode === "exec" ? "exec" : "attach";
+    document.querySelectorAll("#modalConsoleModeToggle .mode-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.modalConsoleMode === state.consoleModal.mode);
+    });
+    renderQuickBar("modalConsoleQuickBar", state.consoleModal.serviceName, state.consoleModal.mode, "modal");
+    modalTerminal.connect(state.consoleModal.containerId, state.consoleModal.mode, state.consoleModal.displayName);
+  }
+
   // --- Event Listeners ---
   function bindEvents() {
     // Tabs
@@ -906,13 +1537,59 @@
     $("btnStartAllCore").addEventListener("click", startAll);
     $("ovBtnStopSims").addEventListener("click", stopSims);
     $("btnStopAllSims").addEventListener("click", stopSims);
-    $("btnRefreshContainers").addEventListener("click", async () => {
+
+    const refreshSnapshot = async () => {
       const res = await fetch("/api/snapshot");
       if (res.ok) applySnapshot(await res.json());
       showToast("Container status refreshed.", true);
+    };
+    $("btnRefreshContainers").addEventListener("click", refreshSnapshot);
+    $("btnRefreshTools").addEventListener("click", refreshSnapshot);
+
+    // Embedded Tools Console controls
+    $("toolsConsoleTarget").addEventListener("change", (e) => {
+      state.toolsConsole.selectedService = e.target.value;
+      if (toolsTerminal.isConnected()) {
+        toolsTerminal.disconnect();
+      }
+      renderQuickBar("toolsConsoleQuickBar", state.toolsConsole.selectedService, state.toolsConsole.mode, "tools");
+      updateToolsConsoleOverlay();
     });
 
-    // Modal controls
+    $("toolsConsoleModeToggle").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-console-mode]");
+      if (btn) setToolsConsoleMode(btn.dataset.consoleMode);
+    });
+
+    $("btnToolsConsoleConnect").addEventListener("click", connectToolsConsole);
+    $("btnToolsConsoleDisconnect").addEventListener("click", () => toolsTerminal.disconnect());
+    $("btnToolsConsoleCtrlC").addEventListener("click", () => toolsTerminal.sendInput("\x03"));
+    $("btnToolsConsoleClear").addEventListener("click", () => toolsTerminal.clear());
+    $("btnToolsConsoleExpand").addEventListener("click", () => {
+      state.toolsConsole.expanded = !state.toolsConsole.expanded;
+      $("toolsConsolePanel").classList.toggle("console-expanded", state.toolsConsole.expanded);
+      $("btnToolsConsoleExpand").textContent = state.toolsConsole.expanded ? "✕ Collapse" : "⛶ Expand";
+      requestAnimationFrame(() => toolsTerminal.fit());
+    });
+
+    // Core Container Console Modal controls
+    $("consoleModalCloseBtn").addEventListener("click", closeConsoleModal);
+    $("btnModalConsoleReconnect").addEventListener("click", () => {
+      if (state.consoleModal.open && state.consoleModal.containerId) {
+        modalTerminal.connect(state.consoleModal.containerId, state.consoleModal.mode, state.consoleModal.displayName);
+      }
+    });
+    $("btnModalConsoleCtrlC").addEventListener("click", () => modalTerminal.sendInput("\x03"));
+    $("btnModalConsoleClear").addEventListener("click", () => modalTerminal.clear());
+    $("modalConsoleModeToggle").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-modal-console-mode]");
+      if (btn) setModalConsoleMode(btn.dataset.modalConsoleMode);
+    });
+    $("consoleModal").addEventListener("click", (e) => {
+      if (e.target === $("consoleModal")) closeConsoleModal();
+    });
+
+    // Logs Modal controls
     $("logsCloseBtn").addEventListener("click", closeLogsModal);
     $("logsRefreshBtn").addEventListener("click", fetchLogsNow);
     $("logsTailSelect").addEventListener("change", fetchLogsNow);
@@ -922,13 +1599,36 @@
       if (e.target === $("logsModal")) closeLogsModal();
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && state.logModal.open) closeLogsModal();
+      if (e.key === "Escape") {
+        if (state.logModal.open) {
+          closeLogsModal();
+        } else if (state.toolsConsole.expanded && !document.activeElement?.closest(".xterm")) {
+          state.toolsConsole.expanded = false;
+          $("toolsConsolePanel").classList.remove("console-expanded");
+          $("btnToolsConsoleExpand").textContent = "⛶ Expand";
+          requestAnimationFrame(() => toolsTerminal.fit());
+        }
+      }
     });
 
     // Delegated clicks across dynamic cards
     document.body.addEventListener("click", async (evt) => {
       const btn = evt.target.closest("button");
       if (!btn) return;
+
+      // Overlay quick connect button
+      if (btn.id === "btnOverlayConnect") {
+        connectToolsConsole();
+        return;
+      }
+
+      // Quick helper terminal send buttons
+      if (btn.dataset.termSend !== undefined) {
+        const ctrl = btn.dataset.termScope === "modal" ? modalTerminal : toolsTerminal;
+        const payload = btn.dataset.termSend + (btn.dataset.termEnter === "true" ? "\r" : "");
+        ctrl.sendInput(payload);
+        return;
+      }
 
       // Jump tab
       if (btn.dataset.jumpTab) {
@@ -950,6 +1650,34 @@
       // Open logs modal
       if (btn.dataset.logsId) {
         openLogsModal(btn.dataset.logsId, btn.dataset.logsName || btn.dataset.logsId);
+        return;
+      }
+
+      // Open Core / Any container console modal
+      if (btn.dataset.modalConsoleId) {
+        openConsoleModal(
+          btn.dataset.modalConsoleId,
+          btn.dataset.modalConsoleService || btn.dataset.modalConsoleId,
+          btn.dataset.modalConsoleName || btn.dataset.modalConsoleId
+        );
+        return;
+      }
+
+      // Open Tool container directly in embedded Tools Console
+      if (btn.dataset.toolsOpenConsole) {
+        const service = btn.dataset.toolsOpenConsole;
+        state.toolsConsole.selectedService = service;
+        const select = $("toolsConsoleTarget");
+        if (select) select.value = service;
+        setToolsConsoleMode("attach");
+        connectToolsConsole();
+        $("toolsConsolePanel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        return;
+      }
+
+      // Tool Activate / Deactivate
+      if (btn.dataset.toolAct && btn.dataset.toolService) {
+        await handleToolActivation(btn.dataset.toolService, btn.dataset.toolAct);
         return;
       }
 
@@ -1018,6 +1746,8 @@
 
     window.addEventListener("resize", () => {
       if (state.activeTab === "overview") drawChart();
+      if (state.activeTab === "tools") toolsTerminal.fit();
+      if (state.consoleModal.open) modalTerminal.fit();
     });
   }
 

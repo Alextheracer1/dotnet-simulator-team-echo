@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using WebDashboard.Models;
 
@@ -21,7 +23,15 @@ public sealed partial class DockerContainerService : IDisposable
         string RoleGroup,
         string Category, // core | tools
         int Order,
-        bool IsDashboardSelf = false);
+        bool IsDashboardSelf = false,
+        string? PreferredImageName = null);
+
+    public sealed record ContainerTtyInfo(bool Tty, bool OpenStdin);
+
+    public sealed record RawDockerImage(
+        string Id,
+        IReadOnlyList<string> RepoTags,
+        IReadOnlyDictionary<string, string> Labels);
 
     public static readonly IReadOnlyList<ServiceCatalogEntry> StackCatalog =
     [
@@ -34,8 +44,8 @@ public sealed partial class DockerContainerService : IDisposable
         new("dual-port-charger", "energy-twin-dual-port-charger", "Dual-Port Charger", "2-port DC fast charging station (Modbus 1502)", "Load", "core", 7),
         new("modbus-rabbitmq-gateway", "energy-twin-modbus-gateway", "Modbus-RabbitMQ Gateway", "Polls Modbus 1502–1505 and bridges commands via AMQP", "Bridge", "core", 8),
         new("web-dashboard", "energy-twin-web-dashboard", "Web Dashboard", "Management UI & live telemetry console (this container)", "Dashboard", "core", 9, IsDashboardSelf: true),
-        new("rabbitmq-viewer", "energy-twin-rabbitmq-viewer", "RabbitMQ CLI Viewer", "On-demand Spectre.Console telemetry monitor (profile: tools)", "Tool", "tools", 101),
-        new("modbus-diagnose-client", "energy-twin-modbus-diagnose", "Modbus Diagnose Client", "On-demand interactive Modbus register read/write CLI (profile: tools)", "Tool", "tools", 102)
+        new("rabbitmq-viewer", "energy-twin-rabbitmq-viewer", "RabbitMQ CLI Viewer", "On-demand Spectre.Console telemetry monitor (profile: tools)", "Tool", "tools", 101, PreferredImageName: "energy-twin-rabbitmq-viewer:latest"),
+        new("modbus-diagnose-client", "energy-twin-modbus-diagnose", "Modbus Diagnose Client", "On-demand interactive Modbus register read/write CLI (profile: tools)", "Tool", "tools", 102, PreferredImageName: "energy-twin-modbus-diagnose:latest")
     ];
 
     private static readonly Dictionary<string, ServiceCatalogEntry> CatalogByService =
@@ -72,7 +82,11 @@ public sealed partial class DockerContainerService : IDisposable
     private readonly string _selfHostname;
     private readonly HttpClient _httpClient;
     private readonly ILogger<DockerContainerService> _logger;
+    private readonly ConcurrentDictionary<string, ContainerTtyInfo> _ttyCache = new(StringComparer.OrdinalIgnoreCase);
     private string? _detectedComposeProject;
+    private string? _detectedComposeNetwork;
+
+    internal string SocketPath => _socketPath;
 
     public DockerContainerService(ILogger<DockerContainerService> logger)
     {
@@ -182,6 +196,27 @@ public sealed partial class DockerContainerService : IDisposable
                 }
             }
 
+            // Enrich existing containers with cached TTY info (one-time inspect per container ID)
+            var existingKeys = matchedByService
+                .Where(kv => !string.IsNullOrWhiteSpace(kv.Value.Id))
+                .Select(kv => kv.Key)
+                .ToList();
+
+            var ttyTasks = existingKeys.Select(async key =>
+            {
+                var container = matchedByService[key];
+                var ttyInfo = await InspectContainerTtyAsync(container.Id, cancellationToken).ConfigureAwait(false);
+                return (key, ttyInfo);
+            });
+            var ttyResults = await Task.WhenAll(ttyTasks).ConfigureAwait(false);
+            foreach (var (key, ttyInfo) in ttyResults)
+            {
+                if (ttyInfo is not null && matchedByService.TryGetValue(key, out var existing))
+                {
+                    matchedByService[key] = existing with { HasTty = ttyInfo.Tty };
+                }
+            }
+
             // Enrich running containers with CPU / memory stats in parallel
             if (includeStats)
             {
@@ -212,14 +247,33 @@ public sealed partial class DockerContainerService : IDisposable
                 }
             }
 
+            // Check locally built images when any tool container is not yet created
+            var hasMissingTools = StackCatalog
+                .Any(e => e.Category == "tools" && !matchedByService.ContainsKey(e.ServiceName));
+            IReadOnlyList<RawDockerImage>? localImages = null;
+            if (hasMissingTools)
+            {
+                localImages = await ListImagesAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            var activeProject = _configuredComposeProject ?? _detectedComposeProject;
             var coreList = new List<ContainerInfo>();
             var toolList = new List<ContainerInfo>();
 
             foreach (var entry in StackCatalog.OrderBy(e => e.Order))
             {
-                var item = matchedByService.TryGetValue(entry.ServiceName, out var found)
-                    ? found
-                    : CreatePlaceholderContainer(entry);
+                ContainerInfo item;
+                if (matchedByService.TryGetValue(entry.ServiceName, out var found))
+                {
+                    item = found;
+                }
+                else
+                {
+                    var matchedImage = entry.Category == "tools" && localImages is not null
+                        ? FindBestImageForService(localImages, entry, activeProject)
+                        : null;
+                    item = CreatePlaceholderContainer(entry, imageAvailable: matchedImage is not null, imageName: matchedImage);
+                }
 
                 if (entry.Category == "tools")
                     toolList.Add(item);
@@ -243,6 +297,456 @@ public sealed partial class DockerContainerService : IDisposable
             _logger.LogDebug(ex, "Docker Engine socket query failed.");
             return (false, $"Docker socket unreachable: {ex.Message}", BuildOfflineCatalog("core"), BuildOfflineCatalog("tools"));
         }
+    }
+
+    public async Task<ActionResultDto> ActivateToolContainerAsync(string serviceOrId, CancellationToken cancellationToken = default)
+    {
+        var entry = StackCatalog.FirstOrDefault(e =>
+            e.Category == "tools" &&
+            (e.ServiceName.Equals(serviceOrId, StringComparison.OrdinalIgnoreCase) ||
+             e.ExpectedContainerName.Equals(serviceOrId, StringComparison.OrdinalIgnoreCase)));
+
+        if (entry is null)
+            return new ActionResultDto(false, $"Unknown tool service '{serviceOrId}'.");
+
+        var (available, status, core, tools) = await GetContainersAsync(includeStats: false, cancellationToken).ConfigureAwait(false);
+        if (!available)
+            return new ActionResultDto(false, status);
+
+        var existing = tools.FirstOrDefault(c => c.ServiceName.Equals(entry.ServiceName, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null && existing.State == "running")
+            return new ActionResultDto(true, $"{entry.DisplayName} is already active.");
+
+        if (existing is not null && existing.State != "not_created" && !string.IsNullOrWhiteSpace(existing.Id))
+        {
+            return await StartContainerAsync(existing.Id, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Container does not exist yet — find locally built image and create it on the Compose network
+        var images = await ListImagesAsync(cancellationToken).ConfigureAwait(false);
+        var composeProject = _configuredComposeProject ?? _detectedComposeProject;
+        var imageName = FindBestImageForService(images, entry, composeProject);
+        if (string.IsNullOrWhiteSpace(imageName))
+        {
+            return new ActionResultDto(
+                false,
+                $"Docker image for '{entry.DisplayName}' is not built yet. Run 'docker compose --profile tools build' once on the host.");
+        }
+
+        var networkName = await DetectComposeNetworkAsync(core, composeProject, cancellationToken).ConfigureAwait(false);
+        var payload = BuildToolContainerCreatePayload(entry, imageName, composeProject, networkName);
+
+        using var createContent = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
+        using var createResp = await _httpClient.PostAsync(
+            $"/containers/create?name={Uri.EscapeDataString(entry.ExpectedContainerName)}",
+            createContent,
+            cancellationToken).ConfigureAwait(false);
+
+        if (!createResp.IsSuccessStatusCode)
+        {
+            var err = await createResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            return new ActionResultDto(false, $"Failed to create {entry.DisplayName}: HTTP {(int)createResp.StatusCode} {err}".Trim());
+        }
+
+        var createBody = await createResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        string? newId = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(createBody);
+            if (doc.RootElement.TryGetProperty("Id", out var idProp))
+                newId = idProp.GetString();
+        }
+        catch
+        {
+        }
+
+        if (string.IsNullOrWhiteSpace(newId))
+            return new ActionResultDto(false, $"Docker created {entry.DisplayName} but returned no container ID.");
+
+        using var startResp = await _httpClient.PostAsync(
+            $"/containers/{Uri.EscapeDataString(newId)}/start",
+            content: null,
+            cancellationToken).ConfigureAwait(false);
+
+        if ((int)startResp.StatusCode is 204 or 304)
+        {
+            _ttyCache[newId] = new ContainerTtyInfo(true, true);
+            return new ActionResultDto(true, $"Activated {entry.DisplayName} ({entry.ExpectedContainerName}).");
+        }
+
+        var startErr = await startResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        return new ActionResultDto(false, $"Created {entry.DisplayName}, but failed to start: HTTP {(int)startResp.StatusCode} {startErr}".Trim());
+    }
+
+    public async Task<ActionResultDto> DeactivateToolContainerAsync(string serviceOrId, CancellationToken cancellationToken = default)
+    {
+        var entry = StackCatalog.FirstOrDefault(e =>
+            e.Category == "tools" &&
+            (e.ServiceName.Equals(serviceOrId, StringComparison.OrdinalIgnoreCase) ||
+             e.ExpectedContainerName.Equals(serviceOrId, StringComparison.OrdinalIgnoreCase)));
+
+        if (entry is null)
+            return new ActionResultDto(false, $"Unknown tool service '{serviceOrId}'.");
+
+        var target = await ResolveManagedContainerAsync(entry.ServiceName, cancellationToken).ConfigureAwait(false);
+        if (target is null || target.State == "not_created")
+            return new ActionResultDto(true, $"{entry.DisplayName} is already inactive.");
+
+        if (target.State != "running")
+            return new ActionResultDto(true, $"{entry.DisplayName} is already stopped.");
+
+        using var resp = await _httpClient.PostAsync(
+            $"/containers/{Uri.EscapeDataString(target.Id)}/stop?t=3",
+            content: null,
+            cancellationToken).ConfigureAwait(false);
+
+        if ((int)resp.StatusCode is 204 or 304)
+            return new ActionResultDto(true, $"Deactivated {entry.DisplayName} ({target.Name}).");
+
+        var err = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        return new ActionResultDto(false, $"Failed to deactivate {entry.DisplayName}: HTTP {(int)resp.StatusCode} {err}".Trim());
+    }
+
+    public async Task<ContainerTtyInfo?> InspectContainerTtyAsync(string containerId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(containerId))
+            return null;
+
+        if (_ttyCache.TryGetValue(containerId, out var cached))
+            return cached;
+
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(3));
+
+            using var resp = await _httpClient.GetAsync(
+                $"/containers/{Uri.EscapeDataString(containerId)}/json",
+                cts.Token).ConfigureAwait(false);
+
+            if (!resp.IsSuccessStatusCode)
+                return null;
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cts.Token).ConfigureAwait(false);
+            if (!doc.RootElement.TryGetProperty("Config", out var cfg))
+                return null;
+
+            var tty = cfg.TryGetProperty("Tty", out var ttyProp) && ttyProp.GetBoolean();
+            var openStdin = cfg.TryGetProperty("OpenStdin", out var stdinProp) && stdinProp.GetBoolean();
+            var info = new ContainerTtyInfo(tty, openStdin);
+            _ttyCache[containerId] = info;
+            return info;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public async Task<bool> ResizeContainerTtyAsync(string containerId, int cols, int rows, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(containerId))
+            return false;
+
+        cols = Math.Clamp(cols, 20, 400);
+        rows = Math.Clamp(rows, 5, 160);
+
+        try
+        {
+            using var resp = await _httpClient.PostAsync(
+                $"/containers/{Uri.EscapeDataString(containerId)}/resize?h={rows}&w={cols}",
+                content: null,
+                cancellationToken).ConfigureAwait(false);
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task<string?> CreateExecSessionAsync(string containerId, string[] cmd, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(containerId))
+            return null;
+
+        var body = new JsonObject
+        {
+            ["AttachStdin"] = true,
+            ["AttachStdout"] = true,
+            ["AttachStderr"] = true,
+            ["Tty"] = true,
+            ["Env"] = new JsonArray("TERM=xterm-256color"),
+            ["Cmd"] = new JsonArray(cmd.Select(c => (JsonNode)JsonValue.Create(c)!).ToArray())
+        };
+
+        using var content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        using var resp = await _httpClient.PostAsync(
+            $"/containers/{Uri.EscapeDataString(containerId)}/exec",
+            content,
+            cancellationToken).ConfigureAwait(false);
+
+        if (!resp.IsSuccessStatusCode)
+            return null;
+
+        var json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("Id", out var idProp) ? idProp.GetString() : null;
+    }
+
+    public async Task<bool> ResizeExecTtyAsync(string execId, int cols, int rows, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(execId))
+            return false;
+
+        cols = Math.Clamp(cols, 20, 400);
+        rows = Math.Clamp(rows, 5, 160);
+
+        try
+        {
+            using var resp = await _httpClient.PostAsync(
+                $"/exec/{Uri.EscapeDataString(execId)}/resize?h={rows}&w={cols}",
+                content: null,
+                cancellationToken).ConfigureAwait(false);
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task<IReadOnlyList<RawDockerImage>> ListImagesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(4));
+
+            using var resp = await _httpClient.GetAsync("/images/json", cts.Token).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+                return [];
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cts.Token).ConfigureAwait(false);
+
+            var list = new List<RawDockerImage>();
+            foreach (var elem in doc.RootElement.EnumerateArray())
+            {
+                var id = elem.TryGetProperty("Id", out var idProp) ? idProp.GetString() ?? string.Empty : string.Empty;
+                var tags = new List<string>();
+                if (elem.TryGetProperty("RepoTags", out var tagsProp) && tagsProp.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var t in tagsProp.EnumerateArray())
+                    {
+                        var tag = t.GetString();
+                        if (!string.IsNullOrWhiteSpace(tag) && tag != "<none>:<none>")
+                            tags.Add(tag);
+                    }
+                }
+
+                var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (elem.TryGetProperty("Labels", out var labelsProp) && labelsProp.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var kv in labelsProp.EnumerateObject())
+                    {
+                        if (kv.Value.ValueKind == JsonValueKind.String)
+                            labels[kv.Name] = kv.Value.GetString() ?? string.Empty;
+                    }
+                }
+
+                list.Add(new RawDockerImage(id, tags, labels));
+            }
+
+            return list;
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    private async Task<string?> DetectComposeNetworkAsync(
+        IReadOnlyList<ContainerInfo> coreContainers,
+        string? composeProject,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(_detectedComposeNetwork))
+            return _detectedComposeNetwork;
+
+        var probeCandidates = coreContainers
+            .Where(c => !string.IsNullOrWhiteSpace(c.Id) && (c.IsSelf || c.ServiceName is "rabbitmq" or "simulations-master"))
+            .OrderByDescending(c => c.IsSelf)
+            .ToList();
+
+        foreach (var candidate in probeCandidates)
+        {
+            try
+            {
+                using var resp = await _httpClient.GetAsync(
+                    $"/containers/{Uri.EscapeDataString(candidate.Id)}/json",
+                    cancellationToken).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                    continue;
+
+                await using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+                if (doc.RootElement.TryGetProperty("NetworkSettings", out var netSettings) &&
+                    netSettings.TryGetProperty("Networks", out var networks) &&
+                    networks.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var netProp in networks.EnumerateObject())
+                    {
+                        if (!string.IsNullOrWhiteSpace(netProp.Name) &&
+                            !netProp.Name.Equals("bridge", StringComparison.OrdinalIgnoreCase) &&
+                            !netProp.Name.Equals("host", StringComparison.OrdinalIgnoreCase) &&
+                            !netProp.Name.Equals("none", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _detectedComposeNetwork = netProp.Name;
+                            return _detectedComposeNetwork;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(composeProject))
+            return $"{composeProject}_default";
+
+        return null;
+    }
+
+    public static string? FindBestImageForService(
+        IReadOnlyList<RawDockerImage> images,
+        ServiceCatalogEntry entry,
+        string? composeProject)
+    {
+        var allTags = images.SelectMany(i => i.RepoTags).ToList();
+
+        // 1. Explicit preferred image name (e.g., energy-twin-rabbitmq-viewer:latest)
+        if (!string.IsNullOrWhiteSpace(entry.PreferredImageName))
+        {
+            var exactPreferred = allTags.FirstOrDefault(t =>
+                t.Equals(entry.PreferredImageName, StringComparison.OrdinalIgnoreCase));
+            if (exactPreferred is not null)
+                return exactPreferred;
+        }
+
+        // 2. Compose-project scoped tag (<project>-<service>:latest or <project>_<service>:latest)
+        if (!string.IsNullOrWhiteSpace(composeProject))
+        {
+            var dashCandidate = $"{composeProject}-{entry.ServiceName}:latest";
+            var underCandidate = $"{composeProject}_{entry.ServiceName}:latest";
+            var composeExact = allTags.FirstOrDefault(t =>
+                t.Equals(dashCandidate, StringComparison.OrdinalIgnoreCase) ||
+                t.Equals(underCandidate, StringComparison.OrdinalIgnoreCase));
+            if (composeExact is not null)
+                return composeExact;
+        }
+
+        // 3. Expected container name as image tag
+        var expectedTag = $"{entry.ExpectedContainerName}:latest";
+        var byExpected = allTags.FirstOrDefault(t =>
+            t.Equals(expectedTag, StringComparison.OrdinalIgnoreCase) ||
+            t.Equals(entry.ExpectedContainerName, StringComparison.OrdinalIgnoreCase));
+        if (byExpected is not null)
+            return byExpected;
+
+        // 4. Fallback: any RepoTag ending with -<service>:latest or _<service>:latest or /<service>:latest
+        var suffixDash = $"-{entry.ServiceName}:latest";
+        var suffixUnder = $"_{entry.ServiceName}:latest";
+        var suffixSlash = $"/{entry.ServiceName}:latest";
+        return allTags.FirstOrDefault(t =>
+            t.EndsWith(suffixDash, StringComparison.OrdinalIgnoreCase) ||
+            t.EndsWith(suffixUnder, StringComparison.OrdinalIgnoreCase) ||
+            t.EndsWith(suffixSlash, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static JsonObject BuildToolContainerCreatePayload(
+        ServiceCatalogEntry entry,
+        string imageName,
+        string? composeProject,
+        string? networkName,
+        string? rabbitHost = null,
+        string? rabbitPort = null,
+        string? rabbitUser = null,
+        string? rabbitPass = null)
+    {
+        var env = new JsonArray
+        {
+            "DOTNET_RUNNING_IN_CONTAINER=true",
+            "TERM=xterm-256color"
+        };
+
+        if (entry.ServiceName.Equals("rabbitmq-viewer", StringComparison.OrdinalIgnoreCase))
+        {
+            var host = rabbitHost ?? Environment.GetEnvironmentVariable("RABBITMQ_HOST") ?? "rabbitmq";
+            var port = rabbitPort ?? Environment.GetEnvironmentVariable("RABBITMQ_PORT") ?? "5672";
+            var user = rabbitUser ?? Environment.GetEnvironmentVariable("RABBITMQ_USER") ?? "guest";
+            var pass = rabbitPass ?? Environment.GetEnvironmentVariable("RABBITMQ_PASS") ?? "guest";
+
+            env.Add($"RABBITMQ_HOST={host}");
+            env.Add($"RABBITMQ_PORT={port}");
+            env.Add($"RABBITMQ_USER={user}");
+            env.Add($"RABBITMQ_PASS={pass}");
+        }
+
+        var labels = new JsonObject
+        {
+            ["com.docker.compose.service"] = entry.ServiceName,
+            ["com.docker.compose.oneoff"] = "False"
+        };
+
+        if (!string.IsNullOrWhiteSpace(composeProject))
+        {
+            labels["com.docker.compose.project"] = composeProject;
+        }
+
+        var hostConfig = new JsonObject();
+        if (entry.ServiceName.Equals("modbus-diagnose-client", StringComparison.OrdinalIgnoreCase))
+        {
+            hostConfig["ExtraHosts"] = new JsonArray("host.docker.internal:host-gateway");
+        }
+
+        if (!string.IsNullOrWhiteSpace(networkName))
+        {
+            hostConfig["NetworkMode"] = networkName;
+        }
+
+        var payload = new JsonObject
+        {
+            ["Image"] = imageName,
+            ["Tty"] = true,
+            ["OpenStdin"] = true,
+            ["StdinOnce"] = false,
+            ["AttachStdin"] = true,
+            ["AttachStdout"] = true,
+            ["AttachStderr"] = true,
+            ["Env"] = env,
+            ["Labels"] = labels,
+            ["HostConfig"] = hostConfig
+        };
+
+        if (!string.IsNullOrWhiteSpace(networkName))
+        {
+            payload["NetworkingConfig"] = new JsonObject
+            {
+                ["EndpointsConfig"] = new JsonObject
+                {
+                    [networkName] = new JsonObject
+                    {
+                        ["Aliases"] = new JsonArray(entry.ServiceName)
+                    }
+                }
+            };
+        }
+
+        return payload;
     }
 
     public async Task<ActionResultDto> StartContainerAsync(string idOrName, CancellationToken cancellationToken = default)
@@ -388,7 +892,7 @@ public sealed partial class DockerContainerService : IDisposable
             FetchedAtUtc: DateTimeOffset.UtcNow);
     }
 
-    private async Task<ContainerInfo?> ResolveManagedContainerAsync(string idOrName, CancellationToken cancellationToken)
+    public async Task<ContainerInfo?> ResolveManagedContainerAsync(string idOrName, CancellationToken cancellationToken = default)
     {
         var (available, _, core, tools) = await GetContainersAsync(includeStats: false, cancellationToken).ConfigureAwait(false);
         if (!available)
@@ -584,10 +1088,13 @@ public sealed partial class DockerContainerService : IDisposable
         StackCatalog
             .Where(e => e.Category == category)
             .OrderBy(e => e.Order)
-            .Select(CreatePlaceholderContainer)
+            .Select(e => CreatePlaceholderContainer(e, imageAvailable: false, imageName: null))
             .ToList();
 
-    private static ContainerInfo CreatePlaceholderContainer(ServiceCatalogEntry entry) =>
+    private static ContainerInfo CreatePlaceholderContainer(
+        ServiceCatalogEntry entry,
+        bool imageAvailable = false,
+        string? imageName = null) =>
         new(
             Id: string.Empty,
             ShortId: "—",
@@ -599,15 +1106,19 @@ public sealed partial class DockerContainerService : IDisposable
             Category: entry.Category,
             IsSelf: entry.IsDashboardSelf,
             IsProtected: entry.IsDashboardSelf,
-            Image: string.Empty,
+            Image: imageName ?? string.Empty,
             State: "not_created",
-            Status: entry.Category == "tools" ? "On-demand (profile: tools)" : "Not created",
+            Status: entry.Category == "tools"
+                ? (imageAvailable ? "Inactive (image ready)" : "Image not built yet")
+                : "Not created",
             Health: "none",
             CreatedAtUtc: null,
             Ports: [],
             CpuPercent: null,
             MemoryUsageMb: null,
-            MemoryLimitMb: null);
+            MemoryLimitMb: null,
+            ImageAvailable: imageAvailable,
+            HasTty: entry.Category == "tools");
 
     private static string ParseHealthFromStatus(string status)
     {

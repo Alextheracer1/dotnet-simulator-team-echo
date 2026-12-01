@@ -17,13 +17,33 @@ builder.Services.AddSignalR();
 builder.Services.AddHttpClient("WeatherApi");
 builder.Services.AddSingleton<TelemetryStore>();
 builder.Services.AddSingleton<DockerContainerService>();
+builder.Services.AddSingleton<DockerTerminalService>();
 builder.Services.AddSingleton<SimulationBridgeWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SimulationBridgeWorker>());
 
 var app = builder.Build();
 
+app.UseWebSockets(new WebSocketOptions
+{
+    KeepAliveInterval = TimeSpan.FromSeconds(20)
+});
+
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        var path = ctx.File.Name;
+        if (path.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith(".js", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith(".css", StringComparison.OrdinalIgnoreCase))
+        {
+            ctx.Context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+            ctx.Context.Response.Headers.Pragma = "no-cache";
+            ctx.Context.Response.Headers.Expires = "0";
+        }
+    }
+});
 
 // Health endpoint
 app.MapGet("/api/health", (TelemetryStore store) =>
@@ -141,6 +161,60 @@ app.MapGet("/api/containers/{idOrName}/logs", async (
     return logs is not null
         ? Results.Ok(logs)
         : Results.NotFound(new ActionResultDto(false, $"Logs unavailable for container '{idOrName}'."));
+});
+
+// Tool container activate / deactivate endpoints
+app.MapPost("/api/tools/{serviceName}/activate", async (
+    string serviceName,
+    DockerContainerService docker,
+    TelemetryStore store,
+    SimulationBridgeWorker worker,
+    CancellationToken ct) =>
+{
+    var result = await docker.ActivateToolContainerAsync(serviceName, ct);
+    store.AddActivity("Tools", result.Success ? "success" : "error", result.Message);
+    await worker.RefreshContainersAndBroadcastAsync(ct);
+    return result.Success ? Results.Ok(result) : Results.BadRequest(result);
+});
+
+app.MapPost("/api/tools/{serviceName}/deactivate", async (
+    string serviceName,
+    DockerContainerService docker,
+    TelemetryStore store,
+    SimulationBridgeWorker worker,
+    CancellationToken ct) =>
+{
+    var result = await docker.DeactivateToolContainerAsync(serviceName, ct);
+    store.AddActivity("Tools", result.Success ? "warning" : "error", result.Message);
+    await worker.RefreshContainersAndBroadcastAsync(ct);
+    return result.Success ? Results.Ok(result) : Results.BadRequest(result);
+});
+
+// Interactive container terminal WebSocket (Tools & Core containers)
+app.Map("/ws/containers/{idOrName}/terminal", async (
+    HttpContext context,
+    string idOrName,
+    DockerTerminalService terminalService) =>
+{
+    if (!context.WebSockets.IsWebSocketRequest)
+    {
+        context.Response.StatusCode = StatusCodes.Status400BadRequest;
+        await context.Response.WriteAsJsonAsync(new ActionResultDto(false, "WebSocket upgrade required."));
+        return;
+    }
+
+    var mode = context.Request.Query["mode"].FirstOrDefault() ?? "attach";
+    var cols = int.TryParse(context.Request.Query["cols"].FirstOrDefault(), out var c) ? c : 120;
+    var rows = int.TryParse(context.Request.Query["rows"].FirstOrDefault(), out var r) ? r : 32;
+
+    using var webSocket = await context.WebSockets.AcceptWebSocketAsync();
+    await terminalService.HandleTerminalWebSocketAsync(
+        webSocket,
+        idOrName,
+        mode,
+        cols,
+        rows,
+        context.RequestAborted);
 });
 
 // SignalR Hub

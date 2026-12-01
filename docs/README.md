@@ -31,8 +31,9 @@ Hier finden Sie praxisorientierte Anleitungen zur Einrichtung und Bedienung des 
 
 ## 🏛️ Architektur & Entwickler-Richtlinien
 
+* **[Web Dashboard (`WebDashboard`, Port 8080)](file:///Users/alex/Github/dotnet-simulator-team-echo/WebDashboard/Program.cs):** Containerisiertes ASP.NET Core Echtzeit-Dashboard (`http://localhost:8080`) für Live-Energiebilanz, Remote-Steuerung aller Simulatoren, Aktivieren/Deaktivieren der Tools-Container (`rabbitmq-viewer`, `modbus-diagnose-client`) sowie eingebettete, offline-fähige `xterm.js`-Konsole für Tools- und Core-Container.
 * **[Agent Guidelines, Standards & Onboarding (AGENTS.md)](file:///Users/alex/Github/dotnet-simulator-team-echo/AGENTS.md):** Zentraler Leitfaden für Entwickler und autonome KI-Agenten mit Architekturüberblick, Modbus-Registerbelegung, RabbitMQ-Konventionen, Build-Vorschriften und Skill-Handbuch.
-* **[Projekt-Kontext & Gesamtdokumentation](file:///Users/alex/Github/dotnet-simulator-team-echo/PROJECT_CONTEXT.md):** Umfassende Spezifikation der Netzwerkprotokolle (TCP-Master, Modbus LB02-Register, HTTP Weather-Push, RabbitMQ Pub/Sub).
+* **[Projekt-Kontext & Gesamtdokumentation](file:///Users/alex/Github/dotnet-simulator-team-echo/PROJECT_CONTEXT.md):** Umfassende Spezifikation der Netzwerkprotokolle (TCP-Master, Modbus LB02-Register, HTTP Weather-Push, RabbitMQ Pub/Sub, Docker-Orchestrierung & Web Dashboard).
 
 ---
 
