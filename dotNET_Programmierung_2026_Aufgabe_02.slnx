@@ -19,4 +19,6 @@
   <Project Path="WeatherSimulator/WeatherSimulator.csproj" />
   <Project Path="WebDashboard/WebDashboard.csproj" />
   <Project Path="WebDashboard.Tests/WebDashboard.Tests.csproj" />
+  <Project Path="TeamInfluxDbShared/TeamInfluxDbShared.csproj" />
+  <Project Path="TeamInfluxDbShared.Tests/TeamInfluxDbShared.Tests.csproj" />
 </Solution>

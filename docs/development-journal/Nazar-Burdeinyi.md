@@ -260,3 +260,33 @@ Google Gemini 3.8 Flash via Antigravity Assistant zur Konzeptionierung der Multi
 - Gesamtlösung `dotNET_Programmierung_2026_Aufgabe_02.slnx` erfolgreich gebaut (`dotnet build -m:1`).
 - Alle 26 Tests der `Simulations-Master.Tests`-Suite erfolgreich ausgeführt.
 - Docker-Compose- und Dockerfile-Syntax validiert.
+
+## 2026-12-13 – InfluxDB-Persistenz implementiert
+
+### Done:
+- Die Persistenzinfrastruktur mit `influxdb:2.9.1`, Organization `dotnet`, Bucket `sensordata`, unbegrenzter Retention und dem festen lokalen Dev-Token in `docker-compose.yml` und `.env.example` deklariert und containerisiert.
+- Entsprechende C#-Programme für die Ünterstützung von InfluxDB implementiert
+- InfluxDB-Schema-Design mit Tags: `device_id`, `device_type`, `run_id` und Feldern: `sequence_number`, `quality_status`, `active_power_w`, `cumulative_energy_kwh`, `is_on` sowie gerätspezifischen Feldern: `soc1_pct`, `soc2_pct`, `port1_power_w`, `port2_power_w` für Dual-Port-Charger; `battery_soc_pct`, `battery_voltage_v`, `battery_current_a`, `battery_plugged_devices_n`, `battery_inflow_kw`, `battery_outflow_kw` für Batterie; `irradiance_wm2`, `module_temp_c`, `cloud_cover_pct` für PV-Anlage; `wind_speed_mps`, `rotor_rpm`, `pitch_angle_deg` für Windturbine umgesetzt. 
+### KI:
+Antigravity mit Gemini 4 Hydrogen wurde zur Diskussion der Anforderungen, deren Umsetzung sowie InfluxDB-Containerisierung genutzt.
+### Artefact:
+`.env`, `.env.example`, `TeamInfluxDbShared.Tests\`, `TeamInfluxDbShared.Tests\InfluxDbPersistenceServiceTests.cs`, `TeamInfluxDbShared.Tests\Program.cs`, `TeamInfluxDbShared.Tests\TeamInfluxDbShared.Tests.csproj`, `TeamInfluxDbShared.Tests\TelemetryPointMapperTests.cs`, `TeamInfluxDbShared\Configuration\InfluxDbOptions.cs`, `TeamInfluxDbShared\Configuration\InfluxDbPersistance.cs`, `TeamInfluxDbShared\Exceptions\InvalidTelemetryException.cs`, `TeamInfluxDbShared\Mapping\TelemetryPointMapper.cs`, `TeamInfluxDbShared\Services\IInfluxWriteTransport.cs`, `TeamInfluxDbShared\Services\InfluxDbPersistenceService.cs`, `TeamInfluxDbShared\Services\InfluxDbWriteTransport.cs`, `TeamInfluxDbShared\TeamInfluxDbShared.csproj`, `TeamRabbitMQShared\Models\DeviceTelemetryMessage.cs`, `docker-compose.yml`, `docker\influxdb\init-dbrp.sh`, `docks/README.md`, `docs/influxdb-queries.flux`, `docs/influxdb-queries.influxql`, `docs/tutorial-influxdb.md`, `dotNET_Programmierung_2026_Aufgabe_02.slnx`.
+
+## 2026-12-13 – InfluxDB-Persistenz verifiziert und dokumentiert
+
+### Done:
+- Die LB05-Infrastruktur wurde mit `influxdb:2.9.1`, Organization `dotnet`, Bucket `sensordata`, unbegrenzter Retention und dem festen lokalen Dev-Token geprüft.
+- Das DBRP-Mapping `sensordata/autogen -> sensordata` wurde als Standard-Mapping verifiziert.
+- Ein Battery-Proof-Point wurde geschrieben und nach `docker compose restart influxdb` erfolgreich über Flux und InfluxQL gelesen.
+- Die LB05-Dokumentation um einen konkreten Verifikationsnachweis ergänzt.
+### KI:
+GitHub Copilot mit MAI Code 2 Falsh als IDE-Agent zur Abschlussprüfung, Live-Verifikation, Dokumentationsaktualisierung und Journalpflege genutzt; Containerstatus, Datenbankmetadaten und Abfrageergebnisse wurden händisch geprüft.
+### Artefact:
+`docker-compose.yml`, `.env.example`, `.env`, `docker/influxdb/init-dbrp.sh`, `TeamInfluxDbShared/`, `TeamInfluxDbShared.Tests/`, `docs/tutorial-influxdb.md`, `docs/influxdb-queries.flux`, `docs/influxdb-queries.influxql`, `docs/development-journal/Nazar-Burdeinyi.md`.
+### Test:
+- Gesamtlösung `dotNET_Programmierung_2026_Aufgabe_02.slnx` erfolgreich gebaut (`dotnet build -m:1`), 0 Fehler und 5 vorhandene Nicht-Blockierungswarnungen.
+- `TeamInfluxDbShared.Tests`-Harness: 10/10 Tests bestanden.
+- Docker: `energy-twin-influxdb` wurde als `healthy` gestartet und über einen Compose-Restart hinweg persistenz-geprüft.
+- InfluxQL-Lesetest lieferte für `run_id=lb05-proof` und `battery-2` den Persistenz-Point mit `active_power_w=3000` und `battery_soc_pct=67.8`.
+### Comment:
+Die Persistenz wurde mit Sekundenpräzision und virtuellen Zeitstempeln geprüft; kein Testfilter auf Echtzeit wie `-15m` wurde verwendet. `run_id` bleibt weiterhin die Worker-Startup-Verantwortung außerhalb dieses Arbeitspakets.

@@ -785,6 +785,9 @@ public sealed class BatterySimulator
         telemetry.SetMetric("BatterySOC", _battery.StateOfChargePercent);
         telemetry.SetMetric("BatteryVoltage", batteryVoltage);
         telemetry.SetMetric("BatteryCurrent", _battery.CurrentPowerKW * 1000d / batteryVoltage);
+        telemetry.SetMetric("BatteryPluggedDevices", _deviceLoads.Count);
+        telemetry.SetMetric("BatteryInflowKW", GetInflowPowerKW());
+        telemetry.SetMetric("BatteryOutflowKW", TotalDeviceDemandKW);
         telemetry.SetMetric("ChargeEnergyKwh", _battery.ChargedEnergyKWh);
         telemetry.SetMetric("DischargeEnergyKwh", _battery.DischargedEnergyKWh);
         telemetry.SetMetric("SetpointKW", GetTargetPower());

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>TeamInfluxDbShared</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="InfluxDB.Client" Version="4.19.0-dev.15190" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../TeamRabbitMQShared/TeamRabbitMQShared.csproj" />
+  </ItemGroup>
+
+</Project>

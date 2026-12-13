@@ -1,0 +1,32 @@
+-- ==============================================================================
+-- Energy Twin 2026 (LB05) - InfluxQL Example Queries (via DBRP: sensordata.autogen)
+-- ==============================================================================
+-- IMPORTANT: Always filter by virtual simulation time range and run_id,
+-- NEVER by wall-clock relative ranges like now() - 15m.
+-- ==============================================================================
+
+-- 1. All fields for a specific device and run within a virtual time range
+SELECT "sequence_number", "quality_status", "active_power_w", "cumulative_energy_kwh", "is_on", "battery_soc_pct"
+FROM "sensordata"."autogen"."device_telemetry"
+WHERE "run_id" = 'run-2026-01'
+  AND "device_id" = 'battery-1'
+  AND time >= '2025-07-15T00:00:00Z'
+  AND time <= '2025-07-16T00:00:00Z';
+
+-- 2. Average active power per device_id for a given device_type in a virtual window
+SELECT MEAN("active_power_w") AS "avg_power_w"
+FROM "sensordata"."autogen"."device_telemetry"
+WHERE "run_id" = 'run-2026-01'
+  AND "device_type" = 'pv'
+  AND time >= '2025-07-15T00:00:00Z'
+  AND time <= '2025-07-16T00:00:00Z'
+GROUP BY "device_id";
+
+-- 3. Charger port SOC & power telemetry for a specific run
+SELECT "soc1_pct", "soc2_pct", "port1_power_w", "port2_power_w", "active_power_w", "quality_status"
+FROM "sensordata"."autogen"."device_telemetry"
+WHERE "run_id" = 'run-2026-01'
+  AND "device_type" = 'charger'
+  AND "device_id" = 'charger-1'
+  AND time >= '2025-07-15T00:00:00Z'
+  AND time <= '2025-07-16T00:00:00Z';

@@ -56,6 +56,12 @@ public class DeviceTelemetryMessage
     [JsonPropertyName("modbusUnitId")]
     public byte ModbusUnitId { get; set; } = 1;
 
+    [JsonPropertyName("sequenceNumber")]
+    public long SequenceNumber { get; set; }
+
+    [JsonPropertyName("qualityStatus")]
+    public string QualityStatus { get; set; } = string.Empty;
+
     /// <summary>
     /// Device-specific sensor metrics (e.g., SOC1, SOC2 for chargers; SOC, Voltage, Current for battery; Irradiance for PV).
     /// </summary>

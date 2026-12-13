@@ -116,6 +116,8 @@ Die Systementwicklung wurde im Team partnerschaftlich nach klaren Modulgrenzen a
 | **`PV_Simulator`** | Console App | Modbus `1504`, Master-TCP `1510`, HTTP `6000+`, RabbitMQ | Photovoltaikanlage (Solarstrahlung, Neigung, Azimut, Modul-/Wechselrichtermodell, Schneebedeckung, Wetter-Push-Integration mit lokalem Fallback). | *Nikolas Giesen* |
 | **`WindTurbine_Simulator`**| Console App | Modbus `1505`, Master-TCP `1510`, HTTP `6100+`, RabbitMQ | Windkraftanlage (Vestas V90 3 MW, aerodynamisches Modell, Rotordrehzahl, Pitch-Winkel, Turbulenzmodell, Wetter-Push-Integration mit lokalem Fallback). | *Nikolas Giesen* |
 | **`TeamRabbitMQShared.Tests`**| Testprojekt | – | 16 automatisierte Unit- und Integrationstests für Telemetrie-Mapping, Command-Handling, Routing-Keys, Logging und Weather-Push. | *Alexander Graf* |
+| **`TeamInfluxDbShared`** | Class Library | – | LB05-Persistenzvertrag (`IInfluxDbPersistence`), `InfluxDbOptions`, `TelemetryPointMapper` & `InfluxDbPersistenceService` (`InfluxDB.Client`). | *Nazar Burdeinyi* |
+| **`TeamInfluxDbShared.Tests`**| Testprojekt | – | 10 automatisierte Unit-Tests für InfluxDB-Mapping, Validierung, Retry-Verhalten & Fehlerpropagation. | *Nazar Burdeinyi* |
 | **`Dual-Port-Charger.Tests`** | Testprojekt | – | 27 automatisierte Tests für Ladekurven-Interpolation, Port-Physik, Dynamic Load Balancing und Störungsmanagement. | *Alexander Graf* |
 | **`WebDashboard.Tests`** | Testprojekt | – | 8 automatisierte Unit-Tests für Telemetrie-Deduplizierung, Energiebilanz, Docker-Container-Filterung, Tool-Image-Auflösung, Container-Create-Payloads und WebSocket-Terminal-Demuxing. | *Alexander Graf* |
 
@@ -126,6 +128,7 @@ Alle Dienste und Werkzeuge des Energy Twin Systems sind containerisiert und übe
 | Dienst / Compose-Service | Container-Name | Dockerfile / Image | Gemappte Ports | Modus / Start |
 | :--- | :--- | :--- | :--- | :--- |
 | **`rabbitmq`** | `energy-twin-rabbitmq` | `rabbitmq:3.13-management-alpine` | `5672:5672`, `15672:15672` | Standard (`docker compose up -d`) |
+| **`influxdb`** | `energy-twin-influxdb` | `influxdb:2.9.1` | `8086:8086` | Standard (`docker compose up -d`), Retention `0`, automatisches DBRP-Mapping |
 | **`simulations-master`** | `energy-twin-simulations-master` | [Simulations-Master/Dockerfile](Simulations-Master/Dockerfile) | `1510:1510` | Standard, `SIMULATION_MASTER_AUTO_START=true`, TTY |
 | **`weather-simulator`** | `energy-twin-weather-simulator` | [WeatherSimulator/Dockerfile](WeatherSimulator/Dockerfile) | `5005:5005` | Standard (`aspnet:10.0`), Salzburg-CSV, TTY |
 | **`dual-port-charger`** | `energy-twin-dual-port-charger` | [Dual-Port-Charger/Dockerfile](Dual-Port-Charger/Dockerfile) | `1502:1502` | Standard, Auto-Modus, TTY |
@@ -156,6 +159,7 @@ Alle Dienste und Werkzeuge des Energy Twin Systems sind containerisiert und übe
 | **`1505`** | Modbus TCP | `WindTurbine_Simulator`| Windkraftanlage (Unit ID 1) |
 | **`5672`** | AMQP | `RabbitMQ Broker` | Messaging Broker für Telemetrie und Befehle |
 | **`15672`**| HTTP Web UI | `RabbitMQ Management` | Web-Verwaltungskonsole (Standard-Login: `guest` / `guest`) |
+| **`8086`** | HTTP API / UI | `InfluxDB 2.9.1` | Zeitreihen-Datenbank (`org=dotnet`, `bucket=sensordata`, DBRP `sensordata.autogen`) |
 
 ---
 
@@ -451,6 +455,7 @@ DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WebDashboard.Te
 ### Praxis-Tutorials & Spezifikationen:
 * 📖 **[Schritt-für-Schritt Anleitung zur Ausführung](docs/tutorial-dotnet-applications.md)**: Vollständiger Leitfaden zur Multi-Terminal-Ausführung, Fehlerbehebung und Portmatrix.
 * 🐳 **[RabbitMQ mit Docker einrichten](docs/tutorial-rabbitmq-docker.md)**: Konfiguration von RabbitMQ über Docker Compose, `.env` und Management-UI.
+* 🗄️ **[LB05: InfluxDB 2.9.1 Persistence, Schema & C# Contract](docs/lb05-influxdb-persistence.md)**: Schema-Design, DBRP-Mapping, `TeamInfluxDbShared`-Vertrag sowie [Flux-](docs/influxdb-queries.flux) und [InfluxQL-Abfragen](docs/influxdb-queries.influxql).
 * 🤖 **[Entwickler- & Agentenrichtlinien (AGENTS.md)](AGENTS.md)**: Architekturstandards, LB02-Holding-Register, Skills und Coding-Vorschriften.
 * 📐 **[Master-Client Protokollspezifikation](TeamShared/SimulationMaster-Client-Protocol.md)**: Detaillierte JSON-Nachrichtendefinition für Zeitschritt-Barriere und Synchronisation.
 
