@@ -15,9 +15,11 @@ if (string.IsNullOrWhiteSpace(configuredUrls))
 
 builder.Services.AddSignalR();
 builder.Services.AddHttpClient("WeatherApi");
+builder.Services.AddHttpClient("InfluxDb");
 builder.Services.AddSingleton<TelemetryStore>();
 builder.Services.AddSingleton<DockerContainerService>();
 builder.Services.AddSingleton<DockerTerminalService>();
+builder.Services.AddSingleton<InfluxDbQueryService>();
 builder.Services.AddSingleton<SimulationBridgeWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SimulationBridgeWorker>());
 
@@ -60,6 +62,23 @@ app.MapGet("/api/health", (TelemetryStore store) =>
 
 // Full dashboard snapshot
 app.MapGet("/api/snapshot", (TelemetryStore store) => Results.Ok(store.BuildSnapshot()));
+
+// Historical telemetry & persistence endpoints (InfluxDB)
+app.MapGet("/api/history/runs", async (InfluxDbQueryService influx, CancellationToken ct) =>
+{
+    var result = await influx.GetRunsAsync(ct);
+    return Results.Ok(result);
+});
+
+app.MapGet("/api/history/runs/{runId}", async (
+    string runId,
+    int? maxPoints,
+    InfluxDbQueryService influx,
+    CancellationToken ct) =>
+{
+    var result = await influx.GetRunDetailAsync(runId, maxPoints ?? 240, ct);
+    return Results.Ok(result);
+});
 
 // Send command to field device via RabbitMQ
 app.MapPost("/api/commands/device", async (

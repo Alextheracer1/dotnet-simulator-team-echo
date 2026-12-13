@@ -24,6 +24,7 @@ public sealed class SimulationBridgeWorker : BackgroundService
 
     private readonly TelemetryStore _store;
     private readonly DockerContainerService _docker;
+    private readonly InfluxDbQueryService _influx;
     private readonly IHubContext<DashboardHub> _hubContext;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<SimulationBridgeWorker> _logger;
@@ -38,16 +39,19 @@ public sealed class SimulationBridgeWorker : BackgroundService
 
     private DateTimeOffset _lastRabbitMasterStatusUtc = DateTimeOffset.MinValue;
     private bool _wasRabbitConnected;
+    private bool? _wasInfluxReachable;
 
     public SimulationBridgeWorker(
         TelemetryStore store,
         DockerContainerService docker,
+        InfluxDbQueryService influx,
         IHubContext<DashboardHub> hubContext,
         IHttpClientFactory httpClientFactory,
         ILogger<SimulationBridgeWorker> logger)
     {
         _store = store;
         _docker = docker;
+        _influx = influx;
         _hubContext = hubContext;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
@@ -269,8 +273,9 @@ public sealed class SimulationBridgeWorker : BackgroundService
                 var dockerTask = PollDockerAsync(includeStats, stoppingToken);
                 var weatherTask = PollWeatherAsync(stoppingToken);
                 var masterTask = PollMasterTcpFallbackAsync(stoppingToken);
+                var influxTask = PollInfluxDbAsync(stoppingToken);
 
-                await Task.WhenAll(dockerTask, weatherTask, masterTask).ConfigureAwait(false);
+                await Task.WhenAll(dockerTask, weatherTask, masterTask, influxTask).ConfigureAwait(false);
                 await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken).ConfigureAwait(false);
             }
         }
@@ -292,6 +297,33 @@ public sealed class SimulationBridgeWorker : BackgroundService
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Docker poll failed.");
+        }
+    }
+
+    private async Task PollInfluxDbAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var health = await _influx.CheckHealthAsync(cancellationToken).ConfigureAwait(false);
+            _store.UpdateInfluxHealth(health);
+
+            if (_wasInfluxReachable != health.IsReachable)
+            {
+                _wasInfluxReachable = health.IsReachable;
+                _store.AddActivity(
+                    "InfluxDB",
+                    health.IsReachable ? "success" : "warning",
+                    health.IsReachable
+                        ? $"Connected to InfluxDB ({health.Bucket} @ {health.Organization}{(string.IsNullOrWhiteSpace(health.Version) ? "" : $", v{health.Version}")})."
+                        : "InfluxDB is unreachable.");
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "InfluxDB poll failed.");
         }
     }
 

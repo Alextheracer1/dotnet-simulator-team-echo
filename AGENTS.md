@@ -7,13 +7,13 @@ Dieses Dokument definiert die verbindlichen Richtlinien, Architekturstandards, P
 ## 1. Executive Summary & Projektzweck
 
 * **Projektname:** Energy Twin 2026 – Verteiltes Simulationssystem (Team Echo / Team 01)
-* **Technologie-Stack:** .NET 10.0 (`net10.0`), C# 13/14, ASP.NET Core Minimal APIs, Spectre.Console, Modbus TCP, RabbitMQ AMQP.
-* **Architektur:** Verteilte .NET 10 Konsolen- und Webapplikationen, die als eigenständige, isolierte Prozesse laufen.
+* **Technologie-Stack:** .NET 10.0 (`net10.0`), C# 13/14, ASP.NET Core Minimal APIs, Spectre.Console, Modbus TCP, RabbitMQ AMQP, InfluxDB 2.9.1.
+* **Architektur:** Verteilte .NET 10 Konsolen- und Webapplikationen, die als eigenständige, isolierte Prozesse oder Docker-Container (`docker-compose.yml`, 11 Core-Dienste + 2 Tools) laufen.
 * **Kernaufgabe:** Echtzeitsimulation und digitaler Zwilling eines verteilten Energiesystems bestehend aus:
   * **Erzeugern:** Photovoltaik (`PV_Simulator`), Windkraft (`WindTurbine_Simulator`)
   * **Speichern:** Großbatteriespeicher (`Battery`)
   * **Verbrauchern / Ladeinfrastruktur:** 2-Port DC-Schnellladestation (`Dual-Port-Charger`)
-  * **Infrastruktur & Taktung:** Zentraler Zeitgeber (`Simulations-Master`), Realdaten-Wetterdienst (`WeatherSimulator`), Feldbus-Bridge (`ModbusRabbitMqGateway`), Monitoring (`RabbitMqViewer`, `ModbusDiagnoseClient`) und Web-Orchestrierung (`WebDashboard` mit Live-Telemetrie & interaktiver Container-Konsole).
+  * **Infrastruktur, Persistenz & Taktung:** Zentraler Zeitgeber (`Simulations-Master`), Realdaten-Wetterdienst (`WeatherSimulator`), Feldbus-Bridge (`ModbusRabbitMqGateway`), LB05-Persistenz (`TeamInfluxDbShared`, `TelemetryPersistenceWorker` → InfluxDB `8086`), Monitoring (`RabbitMqViewer`, `ModbusDiagnoseClient`) und Web-Orchestrierung (`WebDashboard` mit Live-Telemetrie, **History & Persistence**-Tab & interaktiver Container-Konsole).
 
 ---
 
@@ -91,8 +91,12 @@ Das System basiert auf vier klar voneinander abgegrenzten Kommunikationsmechanis
 | **`ModbusRabbitMqGateway`**| Console App | Modbus Client, RabbitMQ Pub/Sub | Gateway: Pollt Modbus-Register 1502–1505, publiziert via RabbitMQ und leitet Befehle an Modbus weiter. |
 | **`RabbitMqViewer`** | Console App | RabbitMQ Consumer | Interaktiver Live-Monitor und Spectre.Console Dashboard für alle Telemetrieströme. |
 | **`ModbusDiagnoseClient`** | Console App | Modbus Client | Interaktives Testwerkzeug zum manuellen Lesen und Schreiben von Modbus-Registern. |
-| **`WebDashboard`** | Web App (ASP.NET Core + SignalR) | HTTP/WS `8080`, Docker Socket | Zentrales Web-Dashboard (Live-Telemetrie, Remote-Steuerung, Core-/Tools-Container-Management, 100% offline `xterm.js`-Konsole über `/ws/containers/{id}/terminal`). |
-| **`WebDashboard.Tests`** | Unit Tests | – | Automatisierte Tests für `TelemetryStore`, `DockerContainerService` und `DockerTerminalService`. |
+| **`TeamInfluxDbShared`** | Class Library | InfluxDB `8086` | LB05-Persistenzvertrag (`IInfluxDbPersistence`), `InfluxDbOptions`, `TelemetryPointMapper` & `InfluxDbPersistenceService`. |
+| **`TeamInfluxDbShared.Tests`** | Unit Tests | – | Automatisierte Tests für InfluxDB-Point-Mapping, Validierung & Retry-Verhalten (10 Tests). |
+| **`TelemetryPersistenceWorker`** | Console App (`BackgroundService`) | RabbitMQ `5672`, InfluxDB `8086` | Containerisierter LB05-Persistenz-Worker (`q.sim.telemetry.influxdb`, `run_id`, Ack/Nack + 3 s Cooldown, Graceful Shutdown). |
+| **`TelemetryPersistenceWorker.Tests`** | Unit Tests | – | Automatisierte Tests für Ack/Nack, ungültiges JSON, DB-Ausfall + Cooldown, `run_id` & DI (15 Tests). |
+| **`WebDashboard`** | Web App (ASP.NET Core + SignalR) | HTTP/WS `8080`, Docker Socket, InfluxDB `8086` | Zentrales Web-Dashboard (Live-Telemetrie inkl. LB05 `QualityStatus`/`SequenceNumber`, **History & Persistence**-Tab, Remote-Steuerung, 11 Core- & 2 Tools-Container, 100% offline `xterm.js`-Konsole über `/ws/containers/{id}/terminal`). |
+| **`WebDashboard.Tests`** | Unit Tests | – | Automatisierte Tests für `TelemetryStore`, `DockerContainerService`, `DockerTerminalService` und `InfluxDbQueryService` (12 Tests). |
 
 ---
 
@@ -110,7 +114,9 @@ Alle Feldgeräte implementieren im Registerkopf (**Holding Registers 1–12**) d
 | **9** | `OnOffState` | Int16 | 0=Off, 1=On | Hauptschalter des Simulators |
 | **10–11**| `Setpoint` | Float32 | High Word / Low Word | Leistungssollwert oder Ladeleistungsvorgabe |
 | **12** | `ResetError` | Int16 | 1=Reset ausführen | Schreiben von 1 setzt Fehlerzustand zurück |
-| **13+** | *Gerätespezifisch*| Variabel | Je nach Gerätetyp | Siehe gerätespezifische Registerdokumentation |
+| **13–29**| *Gerätespezifisch*| Variabel | Je nach Gerätetyp | Siehe gerätespezifische Registerdokumentation |
+| **30–33**| `SequenceNumber` | Int64 | 4× Int16 Words (LB05) | Monoton steigende Sequenznummer der Telemetrie |
+| **34** | `QualityFlags` | Int16 | Bitmask + `MetadataPresent`-Bit 14 (LB05) | Kanonischer `QualityStatus` (`GOOD`, `BOOTING`, `ERR`, `P`, `T_UNCERT`, `W_UNCERT`, …) |
 
 ### Gerätespezifische Register (Auswahl):
 * **Dual-Port Charger (Port 1502):** Reg 13–14 (SOC Port 1 Float32), Reg 15–16 (Power Port 1 Float32), Reg 17–18 (SOC Port 2 Float32), Reg 19–20 (Power Port 2 Float32).
@@ -130,7 +136,8 @@ Alle Feldgeräte implementieren im Registerkopf (**Holding Registers 1–12**) d
     *Beispiel:* `sim.commands.charger.1`, `sim.commands.battery.1`
 * **Nachrichtenformate (JSON DTOs in `TeamRabbitMQShared`):**
   * **Telemetrie:** `DeviceTelemetryMessage`  
-    Enthält: `DeviceId`, `Type`, `Timestamp`, `VirtualTime`, `OperatingState`, `ErrorCode`, `ActivePowerWatts`, `CumulativeEnergyKwh`, `DeviceSpecificData` (Dictionary für gerätespezifische Metriken).
+    Enthält: `DeviceId`, `DeviceType`, `Timestamp`, `VirtualTime`, `SequenceNumber`, `QualityStatus`, `OperatingState`, `ErrorCode`, `ActivePowerWatts`, `CumulativeEnergyKwh`, `DeviceSpecificData` (Dictionary für gerätespezifische Metriken).
+  * **Single-Telemetry-Source (LB05):** Standardmäßig `SIMULATION_DIRECT_RABBITMQ_TELEMETRY=false` — ausschließlich `ModbusRabbitMqGateway` (mit `TelemetryPublishDeduplicator`) publiziert Telemetrie auf `sim.exchange`, während Feldgeräte weiterhin Befehle konsumieren.
   * **Befehle:** `DeviceCommandMessage`  
     Enthält: `DeviceId`, `CommandType` (z.B. `SetPowerLimit`, `ResetFault`, `ToggleCar`), `Value`, `Timestamp`.
 * **Verbindungsresilienz:** Simulatoren dürfen bei vorübergehend nicht erreichbarem Broker niemals blockieren oder abstürzen. Reconnects laufen asynchron und im Hintergrund.
@@ -148,6 +155,8 @@ Alle Feldgeräte implementieren im Registerkopf (**Holding Registers 1–12**) d
 3. **Unit Tests ausführen:**
    ```bash
    DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project TeamRabbitMQShared.Tests/TeamRabbitMQShared.Tests.csproj
+   DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project TeamInfluxDbShared.Tests/TeamInfluxDbShared.Tests.csproj
+   DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project TelemetryPersistenceWorker.Tests/TelemetryPersistenceWorker.Tests.csproj
    DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WebDashboard.Tests/WebDashboard.Tests.csproj
    ```
 4. **NuGet-Konfiguration:** Das Repository enthält eine vorkonfigurierte `nuget.config`, die lokale Caches berücksichtigt und deterministische Restores gewährleistet.
@@ -156,7 +165,7 @@ Alle Feldgeräte implementieren im Registerkopf (**Holding Registers 1–12**) d
 
 ## 7. Verfügbare Agent-Skills (`.agents/skills/`)
 
-Im Verzeichnis `.agents/skills/` (sowie als Alias unter `skills/`) stehen 6 spezialisierte Workflows bereit. KI-Agenten und Entwickler sollten diese Workflows für wiederkehrende Aufgaben stets heranziehen:
+Im Verzeichnis `.agents/skills/` (sowie als Alias unter `skills/`) stehen 7 spezialisierte Workflows bereit. KI-Agenten und Entwickler sollten diese Workflows für wiederkehrende Aufgaben stets heranziehen:
 
 ```
 .agents/skills/
@@ -165,7 +174,8 @@ Im Verzeichnis `.agents/skills/` (sowie als Alias unter `skills/`) stehen 6 spez
 ├── modbus-rabbitmq-gateway/   # Konfiguration & Betrieb der Modbus-RabbitMQ-Bridge
 ├── rabbitmq-messaging/        # Vorlagen für Telemetrie-Pub/Sub & Commands im Code
 ├── rabbitmq-viewer/           # Live-Telemetrie-Monitor starten & konfigurieren
-└── run-simulators/            # Geordnetes Starten der Simulationsknoten
+├── run-simulators/            # Geordnetes Starten der Simulationsknoten
+└── sync-markdown-docs/        # Prüfen & Synchronisieren aller Projekt-.md-Dateien
 ```
 
 ### Detailübersicht der Skills:
@@ -238,6 +248,13 @@ Im Verzeichnis `.agents/skills/` (sowie als Alias unter `skills/`) stehen 6 spez
 
 ---
 
+### 📚 7. `sync-markdown-docs`
+* **Zweck:** Systematisches Prüfen und Aktualisieren sämtlicher Projekt-Markdown-Dateien (`README.md`, `PROJECT_CONTEXT.md`, `AGENTS.md`, `docs/*.md`, Modul-READMEs und Skill-Spiegel) — explizit **ohne** die studentischen Entwicklungsjournale in `docs/development-journal/`.
+* **Wann nutzen:** Nach neuen Features, Docker-/Port-Änderungen, neuen Test-Suites oder Skill-Erweiterungen, um alle `.md`-Dokumente konsistent zum aktuellen Codebase-Stand zu halten.
+* **Prüfumfang:** Projektanzahl (`.slnx`), Docker-Compose-Services (Core & Tools), Portmatrix, Testzahlen, LB02/LB05-Konventionen, interne Links und Synchronität zwischen `.agents/skills/` und `skills/`.
+
+---
+
 ## 8. Verbindliche Entwicklungs- und Arbeitsregeln für KI-Agenten
 
 Als KI-Agent in diesem Projekt musst du folgende Regeln strikt beachten:
@@ -265,6 +282,8 @@ Als KI-Agent in diesem Projekt musst du folgende Regeln strikt beachten:
   * [Ausführen der .NET Applikationen](file:///Users/alex/Github/dotnet-simulator-team-echo/docs/tutorial-dotnet-applications.md)
   * [RabbitMQ mit Docker und .env einrichten](file:///Users/alex/Github/dotnet-simulator-team-echo/docs/tutorial-rabbitmq-docker.md)
   * [Simulations-Master mit Docker und Compose einrichten](file:///Users/alex/Github/dotnet-simulator-team-echo/docs/tutorial-simulations-master-docker.md)
+  * [LB05: InfluxDB 2.9.1 Persistence, Schema & Worker](file:///Users/alex/Github/dotnet-simulator-team-echo/docs/tutorial-influxdb.md)
+  * [LB05: End-to-End-Funktionsnachweis & Fehlerfall-Tests](file:///Users/alex/Github/dotnet-simulator-team-echo/docs/lb05-e2e-verification.md)
 * **Architektur & Spezifikation:**
   * [Gesamt-Projektkontext (PROJECT_CONTEXT.md)](file:///Users/alex/Github/dotnet-simulator-team-echo/PROJECT_CONTEXT.md)
   * [Master-Client-Protokoll (SimulationMaster-Client-Protocol.md)](file:///Users/alex/Github/dotnet-simulator-team-echo/TeamShared/SimulationMaster-Client-Protocol.md)

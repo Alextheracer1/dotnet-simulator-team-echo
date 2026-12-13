@@ -62,6 +62,14 @@ public sealed class TelemetryStore
     private IReadOnlyList<ContainerInfo> _coreContainers = [];
     private IReadOnlyList<ContainerInfo> _toolContainers = [];
 
+    private InfluxHealthInfo _influxHealth = new(
+        IsReachable: false,
+        Status: "Offline",
+        Version: string.Empty,
+        Bucket: "sensordata",
+        Organization: "dotnet",
+        PublicUrl: "http://localhost:8086");
+
     public TelemetryStore()
     {
         foreach (var def in KnownDevices.Values)
@@ -165,6 +173,9 @@ public sealed class TelemetryStore
                 state.IsOn = message.IsOn;
                 state.ActivePowerWatts = message.ActivePowerWatts;
                 state.CumulativeEnergyKwh = message.CumulativeEnergyKwh;
+                if (message.SequenceNumber > 0)
+                    state.SequenceNumber = message.SequenceNumber;
+                state.QualityStatus = ResolveQualityStatus(message);
                 if (message.ModbusPort > 0)
                     state.ModbusPort = message.ModbusPort;
 
@@ -196,6 +207,11 @@ public sealed class TelemetryStore
             }
             else if (nativeRecentlyActive)
             {
+                if (message.SequenceNumber > state.SequenceNumber)
+                    state.SequenceNumber = message.SequenceNumber;
+                if (string.IsNullOrWhiteSpace(state.QualityStatus) && !string.IsNullOrWhiteSpace(message.QualityStatus))
+                    state.QualityStatus = message.QualityStatus.Trim();
+
                 // Keep gateway metrics merged only if missing from native payload
                 foreach (var (metricKey, metricValue) in message.DeviceSpecificData)
                 {
@@ -206,6 +222,19 @@ public sealed class TelemetryStore
                 }
             }
         }
+    }
+
+    public static string ResolveQualityStatus(DeviceTelemetryMessage message)
+    {
+        if (!string.IsNullOrWhiteSpace(message.QualityStatus))
+            return message.QualityStatus.Trim();
+
+        if (message.OperatingState == 1)
+            return "BOOTING";
+        if (message.OperatingState == 3 || message.ErrorCode > 0)
+            return "ERR";
+
+        return "GOOD";
     }
 
     public void UpdateMasterStatus(MasterStatus status)
@@ -240,6 +269,14 @@ public sealed class TelemetryStore
             _dockerStatusMessage = statusMessage;
             _coreContainers = core;
             _toolContainers = tools;
+        }
+    }
+
+    public void UpdateInfluxHealth(InfluxHealthInfo info)
+    {
+        lock (_sync)
+        {
+            _influxHealth = info;
         }
     }
 
@@ -315,7 +352,12 @@ public sealed class TelemetryStore
                 MasterReachable: masterReachable,
                 WeatherApiReachable: _weather.IsReachable,
                 DockerAvailable: _dockerAvailable,
-                DockerStatusMessage: _dockerStatusMessage);
+                DockerStatusMessage: _dockerStatusMessage,
+                InfluxDbReachable: _influxHealth.IsReachable,
+                InfluxDbStatus: _influxHealth.Status,
+                InfluxDbBucket: _influxHealth.Bucket,
+                InfluxDbOrg: _influxHealth.Organization,
+                InfluxDbPublicUrl: _influxHealth.PublicUrl);
 
             return new DashboardSnapshot(
                 GeneratedAtUtc: now,
@@ -416,6 +458,8 @@ public sealed class TelemetryStore
         public bool IsOn { get; set; }
         public double ActivePowerWatts { get; set; }
         public double CumulativeEnergyKwh { get; set; }
+        public long SequenceNumber { get; set; }
+        public string QualityStatus { get; set; } = string.Empty;
         public int ModbusPort { get; set; }
         public DateTimeOffset? VirtualTime { get; set; }
         public DateTimeOffset? LastUpdatedUtc { get; set; }
@@ -480,7 +524,9 @@ public sealed class TelemetryStore
                 LastUpdatedUtc: LastUpdatedUtc,
                 MessageCount: MessageCount,
                 ActiveSources: sources,
-                Metrics: new Dictionary<string, double>(Metrics, StringComparer.OrdinalIgnoreCase));
+                Metrics: new Dictionary<string, double>(Metrics, StringComparer.OrdinalIgnoreCase),
+                SequenceNumber: SequenceNumber,
+                QualityStatus: QualityStatus);
         }
     }
 }

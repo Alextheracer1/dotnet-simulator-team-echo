@@ -6,7 +6,7 @@
 [![Modbus TCP](https://img.shields.io/badge/Modbus-TCP%20(Ports%201502--1505)-00599C?style=flat)](https://modbus.org/)
 [![Spectre.Console](https://img.shields.io/badge/UI-Spectre.Console-blue?style=flat)](https://spectreconsole.net/)
 [![Build Status](https://img.shields.io/badge/Build-0%20Errors%20%7C%20Passing-brightgreen?style=flat)](dotNET_Programmierung_2026_Aufgabe_02.slnx)
-[![Tests Passing](https://img.shields.io/badge/Tests-189%2F189%20Passing-success?style=flat)](TelemetryPersistenceWorker.Tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-193%2F193%20Passing-success?style=flat)](TelemetryPersistenceWorker.Tests/)
 
 **Energy Twin 2026** ist ein industrienahes, verteiltes Simulationssystem und ein digitaler Zwilling eines modernen Microgrids mit erneuerbaren Erzeugern, Großspeichern und DC-Ladeinfrastruktur. Entwickelt als verteilte .NET 10 Multi-Prozess-Architektur für die Lehrveranstaltung *.NET Programmierung für industrienahe Anwendungen* (Leistungsbeurteilungen **LB02**, **LB03** & **LB05**).
 
@@ -107,7 +107,7 @@ Die Systementwicklung wurde im Team partnerschaftlich nach klaren Modulgrenzen a
 | **`ModbusRabbitMqGateway`**| Console App | Modbus Client, RabbitMQ Pub/Sub | Modbus-Polling-Bridge für alle 4 Feldgeräte (Ports 1502–1505) mit kontinuierlicher Übersetzung in JSON-Telemetrie und Befehlsweiterleitung. | *Alexander Graf* |
 | **`RabbitMqViewer`** | Console App | RabbitMQ Consumer | Interaktiver Live-Monitor mit Spectre.Console-Dashboard für Leistungs-, Energie- und Statusverläufe aller Simulatoren in Echtzeit. | *Alexander Graf* |
 | **`ModbusDiagnoseClient`** | Console App | Modbus TCP Client | Interaktives Diagnose- und Testwerkzeug zum Auslesen beliebiger Modbus-Register, Schreiben von Setpoints und Quittieren von Fehlern. | *Alexander Graf* |
-| **`WebDashboard`** | Web App (ASP.NET Core + SignalR) | HTTP/WS `8080`, Docker Socket | Container-Orchestrierung (Core & Tools), Live-Telemetrie & Energiebilanz, Remote-Steuerung (Master & Feldgeräte) sowie eingebettete, 100% offline-fähige `xterm.js`-Konsole für Tools- und Core-Container. | *Alexander Graf* |
+| **`WebDashboard`** | Web App (ASP.NET Core + SignalR) | HTTP/WS `8080`, Docker Socket, InfluxDB `8086` | Container-Orchestrierung (11 Core-Dienste inkl. InfluxDB & Persistence Worker + 2 Tools), Live-Telemetrie & Energiebilanz (inkl. LB05 `QualityStatus`/`SequenceNumber`), Remote-Steuerung, **History & Persistence**-Tab (InfluxDB-Runs & Zeitreihen) sowie 100% offline-fähige `xterm.js`-Konsole. | *Alexander Graf* |
 | **`Simulations-Master`** | Console App | TCP `1510`, RabbitMQ | Zentraler Taktgeber & Synchronisations-Engine mit Zeitschritt-Barriere, flexibler Schrittweitensteuerung (`1s` bis `7d`), Tastatur-Steuerung sowie RabbitMQ-Remote-Steuerung (`MasterRabbitMqBridge`). | *Nazar Burdeinyi* |
 | **`Battery`** | Console App | Modbus `1503`, Master-TCP `1510`, RabbitMQ | Großbatteriespeicher (10 kWh, 3 kW Laden / 18 kW Entladen, SOC-Tracking, automatisches Tagesprofil mit Solar- und Netzladung, manuelle Laststeuerung). | *Nazar Burdeinyi* |
 | **`WeatherSimulator`** | Web Minimal API | HTTP `5005`, Master-TCP `1510` | Realdaten-Wetterdienst (8.784 Stunden Salzburg CSV), Haversine-Distanz, lineare Interpolation, astronomischer Sonnenstand, HTTP REST & Snapshot-Push an PV/Wind. | *Nikolas Giesen* |
@@ -123,7 +123,7 @@ Die Systementwicklung wurde im Team partnerschaftlich nach klaren Modulgrenzen a
 | **`WindTurbine_Simulator.Tests`** | Testprojekt | – | 35 automatisierte Tests für Aerodynamikmodell, Pitch/RPM, Energieberechnung & Master-Client-Protokoll. | *Nikolas Giesen* |
 | **`WeatherSimulator.IntegrationTests`** | Testprojekt | – | 8 automatisierte HTTP-Integrationstests gegen den echten Kestrel-Wetterserver. | *Nikolas Giesen* |
 | **`Dual-Port-Charger.Tests`** | Testprojekt | – | 27 automatisierte Tests für Ladekurven-Interpolation, Port-Physik, Dynamic Load Balancing und Störungsmanagement. | *Alexander Graf* |
-| **`WebDashboard.Tests`** | Testprojekt | – | 8 automatisierte Unit-Tests für Telemetrie-Deduplizierung, Energiebilanz, Docker-Container-Filterung, Tool-Image-Auflösung, Container-Create-Payloads und WebSocket-Terminal-Demuxing. | *Alexander Graf* |
+| **`WebDashboard.Tests`** | Testprojekt | – | 12 automatisierte Unit-Tests für Telemetrie-Deduplizierung, `QualityStatus`/`SequenceNumber`, Energiebilanz, Docker-Container-Katalog (inkl. InfluxDB & Worker), Tool-Image-Auflösung, WebSocket-Terminal-Demuxing und InfluxDB-Flux-CSV-Parsing (`InfluxDbQueryService`). | *Alexander Graf* |
 
 ### 🏆 LB05 Aufgabenverteilung & Teambeiträge (Persistenz & Upstream-Telemetrie)
 
@@ -131,7 +131,7 @@ Die Systementwicklung wurde im Team partnerschaftlich nach klaren Modulgrenzen a
 | :--- | :--- |
 | **Nazar Burdeinyi** | InfluxDB `2.9.1` Docker-Compose-Service & `init-dbrp.sh` (Retention `0`, DBRP `sensordata.autogen`), InfluxDB-Schema-Design, `TeamInfluxDbShared` (`IInfluxDbPersistence`, `InfluxDbOptions`, `TelemetryPointMapper`, `InfluxDbPersistenceService`), `TeamInfluxDbShared.Tests` (10/10), Basis-Doku & Basis-Abfragen (`docs/tutorial-influxdb.md`, `docs/influxdb-queries.*`). |
 | **Nikolas Giesen** | **Teil 1 (Upstream-Telemetrie):** `TelemetryQualityStatus` (17 kanonische Zustände), LB02-kompatible Modbus-Metadatenregister `30–34` in allen 4 Feldgeräten & `ModbusTelemetryMapper`, Single-Telemetry-Source-Regel (`SIMULATION_DIRECT_RABBITMQ_TELEMETRY=false` + `TelemetryPublishDeduplicator`), 7 neue Tests in `TeamRabbitMQShared.Tests`.<br>**Teil 2 (Persistence Worker & E2E):** `TelemetryPersistenceWorker` (`Host.CreateApplicationBuilder`, DI, `run_id`, Option-B Queue `q.sim.telemetry.influxdb`, Ack/Nack + 3 s Cooldown, Graceful Shutdown), `TelemetryPersistenceWorker.Tests` (15/15), [`docs/lb05-e2e-verification.md`](docs/lb05-e2e-verification.md) & Vervollständigung der LB05-Dokumentation. |
-| **Alexander Graf** | Bereitstellung und Pflege der gemeinsamen Basis-Infrastruktur (`TeamShared`, `TeamConsoleShared`, `TeamRabbitMQShared`, `ModbusRabbitMqGateway`, `RabbitMqViewer`, `WebDashboard` inkl. `TelemetryStore`-Deduplizierung) sowie des `Dual-Port-Charger`. |
+| **Alexander Graf** | Gemeinsame Basis-Infrastruktur (`TeamShared`, `TeamConsoleShared`, `TeamRabbitMQShared`, `ModbusRabbitMqGateway`, `RabbitMqViewer`), `Dual-Port-Charger`, Containerisierung von `TelemetryPersistenceWorker` ([Dockerfile](TelemetryPersistenceWorker/Dockerfile) & `docker-compose.yml`) sowie vollständige InfluxDB-/LB05-Integration im `WebDashboard` (Core-Orchestrierung aller 11 Dienste, `InfluxDB`-Health, `QualityStatus`/`SequenceNumber`-Badges, `InfluxDbQueryService` & **History & Persistence**-Tab, `WebDashboard.Tests` 12/12). |
 
 ### 🐳 Vollständige Docker-Containerisierung (`docker-compose.yml`)
 
@@ -148,7 +148,8 @@ Alle Dienste und Werkzeuge des Energy Twin Systems sind containerisiert und übe
 | **`pv-simulator`** | `energy-twin-pv-simulator` | [PV_Simulator/Dockerfile](PV_Simulator/Dockerfile) | `1504:1504`, `6000:6000` | Standard, `PV_AUTO_START=true` & Weather-Push, TTY |
 | **`windturbine-simulator`** | `energy-twin-windturbine` | [WindTurbine_Simulator/Dockerfile](WindTurbine_Simulator/Dockerfile) | `1505:1505`, `6100:6100` | Standard, `WIND_AUTO_START=true` & Weather-Push, TTY |
 | **`modbus-rabbitmq-gateway`** | `energy-twin-modbus-gateway` | [ModbusRabbitMqGateway/Dockerfile](ModbusRabbitMqGateway/Dockerfile) | *(internes Polling)* | Standard, pollt alle 4 Feldgeräte-Container, TTY |
-| **`web-dashboard`** | `energy-twin-web-dashboard` | [WebDashboard/Dockerfile](WebDashboard/Dockerfile) | `8080:8080` | Standard, Live-UI, Docker-Socket-Steuerung & Web-Konsole |
+| **`telemetry-persistence-worker`** | `energy-twin-persistence-worker` | [TelemetryPersistenceWorker/Dockerfile](TelemetryPersistenceWorker/Dockerfile) | *(AMQP → InfluxDB)* | Standard (`depends_on` RabbitMQ & InfluxDB `healthy`), schreibt in Bucket `sensordata` |
+| **`web-dashboard`** | `energy-twin-web-dashboard` | [WebDashboard/Dockerfile](WebDashboard/Dockerfile) | `8080:8080` | Standard, Live-UI, **History & Persistence**-Tab (InfluxDB), Docker-Socket-Steuerung & Web-Konsole |
 | **`rabbitmq-viewer`** | `energy-twin-rabbitmq-viewer` | [RabbitMqViewer/Dockerfile](RabbitMqViewer/Dockerfile) (`energy-twin-rabbitmq-viewer:latest`) | *(interaktive TUI)* | Profil `tools` — direkt über Web-Dashboard aktivierbar oder via CLI |
 | **`modbus-diagnose-client`** | `energy-twin-modbus-diagnose` | [ModbusDiagnoseClient/Dockerfile](ModbusDiagnoseClient/Dockerfile) (`energy-twin-modbus-diagnose:latest`) | *(interaktive CLI)* | Profil `tools` — direkt über Web-Dashboard aktivierbar oder via CLI |
 
@@ -233,23 +234,24 @@ Alle Feldgeräte implementieren im Registerkopf das einheitliche **LB02 Holding-
 * **[Docker](https://www.docker.com/) & Docker Compose** (für den RabbitMQ-Broker)
 * Ein Terminal mit Unterstützung für **UTF-8 & ANSI-Farben** (Windows Terminal, Apple Terminal, iTerm2 oder VS Code Terminal)
 
-### 2. RabbitMQ Broker, Web Dashboard & Containerisierte Simulatoren starten
-Die gesamte Container-Infrastruktur (alle 9 Kerndienste inklusive Web Dashboard) wird über das zentrale `docker-compose.yml` gestartet:
+### 2. RabbitMQ Broker, InfluxDB, Web Dashboard & Containerisierte Simulatoren starten
+Die gesamte Container-Infrastruktur (alle **11 Kerndienste** inklusive InfluxDB, Persistence Worker und Web Dashboard) wird über das zentrale `docker-compose.yml` gestartet:
 ```bash
 # Einmalig die Images für die On-Demand-Werkzeuge bauen (für Aktivierung im Web-Dashboard):
 docker compose --profile tools build
 
-# Alle 9 Kerndienste (RabbitMQ, Master, Wetter, Charger, Battery, PV, Windrad, Gateway & Web-Dashboard) starten:
+# Alle 11 Kerndienste (RabbitMQ, InfluxDB, Master, Wetter, Charger, Battery, PV, Windrad, Gateway, Persistence Worker & Web-Dashboard) starten:
 docker compose up -d --build
 
-# Nur RabbitMQ Broker starten:
-docker compose up -d rabbitmq
+# Nur Basis-Infrastruktur (RabbitMQ & InfluxDB) starten:
+docker compose up -d rabbitmq influxdb
 
 # Optional: Interaktive Werkzeuge direkt im Host-Terminal starten (Profil 'tools'):
 docker compose --profile tools run --rm rabbitmq-viewer
 docker compose --profile tools run --rm modbus-diagnose-client
 ```
-* **Web Dashboard (Live-UI & Interaktive Container-Konsole):** `http://localhost:8080`
+* **Web Dashboard (Live-UI, History & Persistence, Interaktive Konsole):** `http://localhost:8080`
+* **InfluxDB 2.9.1 (UI & HTTP API):** `http://localhost:8086` (`org=dotnet`, `bucket=sensordata`)
 * **Broker:** `localhost:5672` | **Management Web-UI:** `http://localhost:15672` (`guest` / `guest`)
 * **Simulations-Master:** `localhost:1510` | **WeatherSimulator API:** `http://localhost:5005`
 * **Modbus TCP Feldgeräte:** Charger `1502`, Battery `1503`, PV `1504`, Wind `1505`
@@ -400,7 +402,7 @@ Alle Konsolenanwendungen sind mit dem einheitlichen `TeamConsoleShared` Theme ge
 
 ## 🧪 Automatisierte Tests & Qualitätssicherung
 
-Das Repository verfügt über 9 dedizierte Test-Suites mit insgesamt **189 automatisierten Tests**:
+Das Repository verfügt über 9 dedizierte Test-Suites mit insgesamt **193 automatisierten Tests**:
 
 | Test-Suite | Tests | Schwerpunkt |
 | :--- | :---: | :--- |
@@ -412,7 +414,7 @@ Das Repository verfügt über 9 dedizierte Test-Suites mit insgesamt **189 autom
 | **`WindTurbine_Simulator.Tests`** | 35/35 ✅ | Aerodynamikmodell, Pitch/RPM, Energieberechnung & Master-Client-Protokoll |
 | **`Simulations-Master.Tests`** | 29/29 ✅ | Virtuelle Uhr, TCP-Server, Zeitschritt-Barriere, Integration & `MasterRabbitMqBridge` |
 | **`WeatherSimulator.IntegrationTests`** | 8/8 ✅ | Echte HTTP-Kestrel-Endpunkte (`/health`, `/api/weather`, `/api/weather/register`) |
-| **`WebDashboard.Tests`** | 8/8 ✅ | Telemetrie-Deduplizierung, Energiebilanz, Docker-Filter/Self-Protection, Tool-Container-Create & Terminal-Stream-Demuxing |
+| **`WebDashboard.Tests`** | 12/12 ✅ | Telemetrie-Deduplizierung, `QualityStatus`/`SequenceNumber`, Energiebilanz, Docker-Katalog (inkl. InfluxDB & Worker), Tool-Container-Create, Terminal-Stream-Demuxing & InfluxDB-Flux-CSV-Parsing |
 
 ```bash
 DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project TelemetryPersistenceWorker.Tests/TelemetryPersistenceWorker.Tests.csproj
@@ -433,7 +435,7 @@ DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WebDashboard.Te
 ```text
 .
 ├── dotNET_Programmierung_2026_Aufgabe_02.slnx  # .NET 10 Solution mit allen 24 Projekten
-├── docker-compose.yml                          # Vollständiger Docker-Compose-Stack (10 Core-Dienste + 2 Tools)
+├── docker-compose.yml                          # Vollständiger Docker-Compose-Stack (11 Core-Dienste + 2 Tools)
 ├── nuget.config                                # Vorkonfigurierte deterministische Package-Quellen
 ├── AGENTS.md                                   # Onboarding- & Entwickler-Richtlinien für LLM/Entwickler
 ├── PROJECT_CONTEXT.md                          # Umfassender Architektur- & Protokoll-Kontext
@@ -453,8 +455,8 @@ DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WebDashboard.Te
 ├── ModbusRabbitMqGateway/                      # Feldbus-Bridge (Modbus Polling <-> RabbitMQ)
 ├── RabbitMqViewer/                             # Spectre.Console Live-Monitoring Dashboard
 ├── ModbusDiagnoseClient/                       # Interaktives Modbus-Inspektions-Tool
-├── WebDashboard/                               # ASP.NET Core Web-Dashboard (Port 8080, SignalR, Docker & Offline-xterm.js)
-├── WebDashboard.Tests/                         # 8 Unit-Tests für WebDashboard, Docker & Terminal-Bridge
+├── WebDashboard/                               # ASP.NET Core Web-Dashboard (Port 8080, SignalR, InfluxDB History, Docker & Offline-xterm.js)
+├── WebDashboard.Tests/                         # 12 Unit-Tests für WebDashboard, Docker, Terminal-Bridge & InfluxDB-Query-Parsing
 │
 ├── TeamShared/                                 # Gemeinsame Modbus-, QualityStatus- & Master-Protokoll-Bibliothek
 ├── TeamConsoleShared/                          # Spectre.Console UI-Komponenten & Themes

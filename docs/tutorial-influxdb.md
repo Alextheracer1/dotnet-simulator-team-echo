@@ -95,7 +95,7 @@ Die Bibliothek [`TeamInfluxDbShared`](../TeamInfluxDbShared/TeamInfluxDbShared.c
 - **Single-Telemetry-Source-Regel:** Über `SIMULATION_DIRECT_RABBITMQ_TELEMETRY=false` (Standard) publiziert ausschließlich das `ModbusRabbitMqGateway` Telemetrie auf `sim.exchange`. Der `TelemetryPublishDeduplicator` verhindert doppelte Publishes für identisches `(DeviceId, VirtualTime, QualityStatus)` und stellt strikt monotone `SequenceNumber`-Werte sicher.
 
 ### 3c. Standalone Persistence Worker (`TelemetryPersistenceWorker`, LB05 Teil 2)
-- **Hosting & DI:** Eigenständige .NET 10 Konsolenanwendung ([`TelemetryPersistenceWorker`](../TelemetryPersistenceWorker/TelemetryPersistenceWorker.csproj)) mit `Host.CreateApplicationBuilder`, DI-Registrierung von `InfluxDbOptions` und `IInfluxDbPersistence` (`InfluxDbPersistenceService`) sowie Konstruktor-Injektion in den `BackgroundService` `TelemetryPersistenceService`.
+- **Hosting, DI & Containerisierung:** Eigenständige .NET 10 Konsolenanwendung ([`TelemetryPersistenceWorker`](../TelemetryPersistenceWorker/TelemetryPersistenceWorker.csproj)) mit `Host.CreateApplicationBuilder`, DI-Registrierung von `InfluxDbOptions` und `IInfluxDbPersistence` (`InfluxDbPersistenceService`) sowie Konstruktor-Injektion in den `BackgroundService` `TelemetryPersistenceService`. Zusätzlich containerisiert über [`TelemetryPersistenceWorker/Dockerfile`](../TelemetryPersistenceWorker/Dockerfile) als Core-Service `telemetry-persistence-worker` (`energy-twin-persistence-worker`) in `docker-compose.yml`.
 - **Broker- & Queue-Konfiguration (Option B):** Unabhängig vom `RabbitMqConsumer` (und ohne Beeinflussung von `RabbitMqViewer` / `WebDashboard`) deklariert der Worker die durable Queue `q.sim.telemetry.influxdb` auf `sim.exchange` (`sim.telemetry.#`) mit:
   - `x-max-length`: `50`
   - `x-overflow`: `"drop-head"`
@@ -120,6 +120,9 @@ Die Bibliothek [`TeamInfluxDbShared`](../TeamInfluxDbShared/TeamInfluxDbShared.c
    - `RabbitMqViewer` (optional, eigene ephemere Queue)
    - `dotnet run --project TelemetryPersistenceWorker/TelemetryPersistenceWorker.csproj -- --run-id lb05-e2e-proof`
 6. **Simulation starten:** Taste `S` im `Simulations-Master`.
+
+**Alternative (Vollständiger Docker-Stack + Web Dashboard):**
+Mit `docker compose up -d --build` starten alle **11 Core-Dienste** inklusive `influxdb`, `telemetry-persistence-worker` und `web-dashboard` vollautomatisch. Im **Web Dashboard** (`http://localhost:8080`) lassen sich sowohl die Container verwalten als auch gespeicherte `run_id`-Läufe und Zeitreihen direkt im Tab **History & Persistence** auswerten.
 
 Eine vollständige Schritt-für-Schritt-Anleitung inklusive Live-Nachweisabfragen, Container-Neustart-Test und Fehlerfall-Tests (InfluxDB-Stopp & korruptes JSON) finden Sie in [`docs/lb05-e2e-verification.md`](lb05-e2e-verification.md).
 

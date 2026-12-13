@@ -253,6 +253,30 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  telemetry-persistence-worker:
+    build:
+      context: .
+      dockerfile: TelemetryPersistenceWorker/Dockerfile
+    container_name: energy-twin-persistence-worker
+    restart: unless-stopped
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+      - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
+      - RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
+      - INFLUXDB_URL=http://influxdb:8086
+      - INFLUXDB_ORG=${INFLUXDB_ORG:-dotnet}
+      - INFLUXDB_BUCKET=${INFLUXDB_BUCKET:-sensordata}
+      - INFLUXDB_TOKEN=${INFLUXDB_TOKEN:-energytwin-dev-token-2026}
+      - SIMULATION_RUN_ID=${SIMULATION_RUN_ID:-}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      influxdb:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
   web-dashboard:
     build:
       context: .
@@ -270,11 +294,18 @@ services:
       - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
       - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
       - WEATHER_SIMULATOR_URL=${WEATHER_SIMULATOR_URL:-http://weather-simulator:5005}
+      - INFLUXDB_URL=http://influxdb:8086
+      - INFLUXDB_ORG=${INFLUXDB_ORG:-dotnet}
+      - INFLUXDB_BUCKET=${INFLUXDB_BUCKET:-sensordata}
+      - INFLUXDB_TOKEN=${INFLUXDB_TOKEN:-energytwin-dev-token-2026}
+      - INFLUXDB_PUBLIC_URL=http://localhost:${INFLUXDB_PORT:-8086}
       - DOCKER_SOCKET_PATH=/var/run/docker.sock
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       rabbitmq:
+        condition: service_healthy
+      influxdb:
         condition: service_healthy
     extra_hosts:
       - "host.docker.internal:host-gateway"

@@ -28,6 +28,15 @@
       containerId: null,
       displayName: "",
       mode: "attach"
+    },
+    history: {
+      runs: [],
+      selectedRunId: null,
+      detail: null,
+      loading: false,
+      loadedOnce: false,
+      visibleSeries: { pv: true, wind: true, charger: true, battery: true, net: true },
+      hoverIndex: null
     }
   };
 
@@ -191,6 +200,12 @@
     });
     if (tabName === "overview") {
       requestAnimationFrame(drawChart);
+    } else if (tabName === "history") {
+      if (!state.history.loadedOnce) {
+        loadHistoryRuns();
+      } else {
+        requestAnimationFrame(drawHistoryChart);
+      }
     } else if (tabName === "tools") {
       requestAnimationFrame(() => toolsTerminal.fit());
     }
@@ -217,9 +232,16 @@
     setPill("pillSignalR", state.wsConnected, !state.wsConnected && !!state.snapshot);
     if (!conn) return;
     setPill("pillRabbit", conn.rabbitMqConnected);
+    setPill("pillInflux", conn.influxDbReachable);
     setPill("pillMaster", conn.masterReachable);
     setPill("pillWeather", conn.weatherApiReachable);
     setPill("pillDocker", conn.dockerAvailable);
+
+    const influxUrl = conn.influxDbPublicUrl || "http://localhost:8086";
+    const histLink = $("historyInfluxUiLink");
+    if (histLink) histLink.href = influxUrl;
+    const toolsLink = $("toolsInfluxLink");
+    if (toolsLink) toolsLink.href = influxUrl;
   }
 
   function renderHeader(snap) {
@@ -365,13 +387,19 @@
         </div>`;
     }
 
+    const qBadge = d.qualityStatus ? qualityBadge(d.qualityStatus) : "";
+    const seqText = d.sequenceNumber > 0 ? `<span class="seq-tag">Seq #${d.sequenceNumber}</span>` : "";
+
     return `
       <div class="device-mini-card">
         <div class="device-mini-top">
           <div class="device-title">${icon} ${escapeHtml(d.displayName)}</div>
-          ${badge}
+          <div class="badge-group">${qBadge}${badge}</div>
         </div>
-        <div class="device-power-big">${fmtNum(d.activePowerKw)} <span class="unit" style="font-size:0.85rem;color:var(--text-muted)">kW</span></div>
+        <div class="device-power-big" style="display:flex;align-items:baseline;justify-content:space-between;gap:0.5rem;">
+          <span>${fmtNum(d.activePowerKw)} <span class="unit" style="font-size:0.85rem;color:var(--text-muted)">kW</span></span>
+          ${seqText}
+        </div>
         ${extraHtml}
       </div>
     `;
@@ -559,14 +587,17 @@
         </div>`;
     }
 
+    const qBadge = d.qualityStatus ? qualityBadge(d.qualityStatus) : "";
+    const seqPart = d.sequenceNumber > 0 ? ` · Seq #${d.sequenceNumber}` : "";
+
     return `
       <div class="panel">
         <div class="panel-header">
           <div>
             <h3 class="panel-title">${icon} ${escapeHtml(d.displayName)}</h3>
-            <p class="panel-subtitle">ID: <code>${escapeHtml(d.deviceId)}</code> · Modbus :${d.modbusPort} · Source: ${escapeHtml(sources)} · ${d.messageCount} msgs</p>
+            <p class="panel-subtitle">ID: <code>${escapeHtml(d.deviceId)}</code> · Modbus :${d.modbusPort} · Source: ${escapeHtml(sources)} · ${d.messageCount} msgs${seqPart}</p>
           </div>
-          ${badge}
+          <div class="badge-group">${qBadge}${badge}</div>
         </div>
         ${metricsHtml}
         <div class="control-block">
@@ -596,6 +627,10 @@
 
     const badge = containerStateBadge(c.state, c.health);
     const selfNote = c.isProtected ? `<span class="status-badge badge-info">Protected (Self)</span>` : "";
+    const influxUiUrl = state.snapshot?.connections?.influxDbPublicUrl || "http://localhost:8086";
+    const externalUiLink = c.serviceName === "influxdb" && isRunning
+      ? `<a class="btn btn-sm btn-ghost" href="${escapeHtml(influxUiUrl)}" target="_blank" rel="noopener noreferrer">↗ Open UI</a>`
+      : "";
 
     return `
       <div class="container-card">
@@ -623,6 +658,7 @@
           ${isRunning ? `
             <button class="btn btn-sm btn-primary" data-modal-console-id="${escapeHtml(targetId)}" data-modal-console-service="${escapeHtml(c.serviceName)}" data-modal-console-name="${escapeHtml(c.displayName)}">💻 Console</button>
           ` : ""}
+          ${externalUiLink}
           ${!isNotCreated ? `
             <button class="btn btn-sm btn-ghost" data-logs-id="${escapeHtml(targetId)}" data-logs-name="${escapeHtml(c.displayName)}">📄 Logs</button>
           ` : `<span class="empty-hint">Not created via Compose yet</span>`}
@@ -705,6 +741,16 @@
     return `<span class="status-badge badge-info">${escapeHtml(d.operatingStateLabel)}</span>`;
   }
 
+  function qualityBadge(qualityStatus) {
+    const q = String(qualityStatus || "").trim();
+    if (!q) return "";
+    let cls = "badge-warn";
+    if (q === "GOOD") cls = "badge-ok";
+    else if (q === "BOOTING") cls = "badge-info";
+    else if (q.includes("ERR")) cls = "badge-err";
+    return `<span class="status-badge quality-badge ${cls}" title="LB05 Quality Status">${escapeHtml(q)}</span>`;
+  }
+
   function deviceIcon(type) {
     switch ((type || "").toLowerCase()) {
       case "pv": return "☀️";
@@ -725,7 +771,41 @@
   ];
 
   function drawChart() {
-    const canvas = $("powerChart");
+    renderPowerChart(
+      "powerChart",
+      state.snapshot?.history || [],
+      state.visibleSeries,
+      state.hoverIndex,
+      "Collecting live power samples…"
+    );
+  }
+
+  function drawHistoryChart() {
+    renderPowerChart(
+      "historyPowerChart",
+      state.history.detail?.series || [],
+      state.history.visibleSeries,
+      state.history.hoverIndex,
+      state.history.loading
+        ? "Querying InfluxDB…"
+        : "No persisted time-series samples for the selected run."
+    );
+  }
+
+  function fmtAxisTime(pt, multiDay) {
+    const iso = pt.virtualTime || pt.timestampUtc;
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "—";
+    const pad = (n) => String(n).padStart(2, "0");
+    if (multiDay) {
+      return `${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+    }
+    return pt.virtualTime ? fmtIsoTime(pt.virtualTime, false) : fmtLocalTime(pt.timestampUtc);
+  }
+
+  function renderPowerChart(canvasId, history, visibleSeries, hoverIndex, emptyMessage) {
+    const canvas = $(canvasId);
     if (!canvas) return;
     const rect = canvas.parentElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -745,16 +825,15 @@
 
     ctx.clearRect(0, 0, W, H);
 
-    const history = state.snapshot?.history || [];
-    if (history.length < 2) {
+    if (!history || history.length < 2) {
       ctx.fillStyle = "#617491";
       ctx.font = "13px -apple-system, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("Collecting live power samples…", W / 2, H / 2);
+      ctx.fillText(emptyMessage, W / 2, H / 2);
       return;
     }
 
-    const activeSeries = SERIES_META.filter((s) => state.visibleSeries[s.key]);
+    const activeSeries = SERIES_META.filter((s) => visibleSeries[s.key]);
     let minVal = 0;
     let maxVal = 10;
     for (const pt of history) {
@@ -801,6 +880,14 @@
       ctx.setLineDash([]);
     }
 
+    // Determine whether timeline spans multiple calendar days
+    const firstIso = history[0]?.virtualTime || history[0]?.timestampUtc;
+    const lastIso = history[history.length - 1]?.virtualTime || history[history.length - 1]?.timestampUtc;
+    const multiDay = Boolean(
+      firstIso && lastIso &&
+      Math.abs(new Date(lastIso).getTime() - new Date(firstIso).getTime()) >= 20 * 3600 * 1000
+    );
+
     // X-axis time labels
     ctx.fillStyle = "#617491";
     ctx.textAlign = "center";
@@ -808,8 +895,7 @@
     for (let k = 0; k < xLabelCount; k++) {
       const idx = Math.round((k / (xLabelCount - 1)) * (history.length - 1));
       const pt = history[idx];
-      const lbl = pt.virtualTime ? fmtIsoTime(pt.virtualTime, false) : fmtLocalTime(pt.timestampUtc);
-      ctx.fillText(lbl, xFor(idx), H - 7);
+      ctx.fillText(fmtAxisTime(pt, multiDay), xFor(idx), H - 7);
     }
 
     // Series lines
@@ -827,8 +913,8 @@
     }
 
     // Hover crosshair
-    if (state.hoverIndex !== null && state.hoverIndex >= 0 && state.hoverIndex < history.length) {
-      const idx = state.hoverIndex;
+    if (hoverIndex !== null && hoverIndex >= 0 && hoverIndex < history.length) {
+      const idx = hoverIndex;
       const hx = xFor(idx);
       ctx.strokeStyle = "rgba(226, 232, 240, 0.35)";
       ctx.lineWidth = 1;
@@ -847,26 +933,29 @@
     }
   }
 
-  function setupChartHover() {
-    const canvas = $("powerChart");
-    const tooltip = $("chartTooltip");
+  function attachChartHover(canvasId, tooltipId, getHistory, getVisibleSeries, setHoverIndex, redraw) {
+    const canvas = $(canvasId);
+    const tooltip = $(tooltipId);
+    if (!canvas || !tooltip) return;
+
     canvas.addEventListener("mousemove", (evt) => {
-      const history = state.snapshot?.history || [];
-      if (history.length < 2) return;
+      const history = getHistory();
+      if (!history || history.length < 2) return;
       const rect = canvas.getBoundingClientRect();
       const padLeft = 54, padRight = 16;
       const plotW = rect.width - padLeft - padRight;
       const relX = evt.clientX - rect.left - padLeft;
       const ratio = Math.max(0, Math.min(1, relX / plotW));
       const idx = Math.round(ratio * (history.length - 1));
-      state.hoverIndex = idx;
-      drawChart();
+      setHoverIndex(idx);
+      redraw();
 
       const pt = history[idx];
+      const vis = getVisibleSeries();
       const timeLabel = pt.virtualTime ? fmtIsoTime(pt.virtualTime, true) : fmtLocalTime(pt.timestampUtc);
       tooltip.innerHTML = `
         <div style="font-weight:700;margin-bottom:0.25rem;color:#fde047;">${escapeHtml(timeLabel)}</div>
-        ${SERIES_META.filter((s) => state.visibleSeries[s.key]).map((s) => `
+        ${SERIES_META.filter((s) => vis[s.key]).map((s) => `
           <div class="chart-tooltip-row">
             <span style="color:${s.color};">${s.label}</span>
             <strong>${fmtNum(pt[s.prop])} kW</strong>
@@ -880,10 +969,228 @@
     });
 
     canvas.addEventListener("mouseleave", () => {
-      state.hoverIndex = null;
+      setHoverIndex(null);
       tooltip.classList.add("hidden");
-      drawChart();
+      redraw();
     });
+  }
+
+  function setupChartHover() {
+    attachChartHover(
+      "powerChart",
+      "chartTooltip",
+      () => state.snapshot?.history || [],
+      () => state.visibleSeries,
+      (idx) => { state.hoverIndex = idx; },
+      drawChart
+    );
+    attachChartHover(
+      "historyPowerChart",
+      "historyChartTooltip",
+      () => state.history.detail?.series || [],
+      () => state.history.visibleSeries,
+      (idx) => { state.history.hoverIndex = idx; },
+      drawHistoryChart
+    );
+  }
+
+  // --- History & Persistence (InfluxDB) ---
+  async function loadHistoryRuns(showNotify = false) {
+    state.history.loading = true;
+    state.history.loadedOnce = true;
+    const banner = $("historyBannerStatus");
+    if (banner) banner.textContent = "Querying InfluxDB for persisted simulation runs…";
+
+    try {
+      const res = await fetch("/api/history/runs");
+      const data = await res.json();
+
+      if ($("histKpiBucket") && data.bucket) {
+        $("histKpiBucket").textContent = data.bucket;
+      }
+      if ($("historyInfluxUiLink") && data.publicUrl) {
+        $("historyInfluxUiLink").href = data.publicUrl;
+      }
+
+      if (!res.ok || !data.available) {
+        state.history.runs = [];
+        state.history.detail = null;
+        if (banner) banner.textContent = data.statusMessage || "InfluxDB unavailable.";
+        if ($("badgeRunsCount")) $("badgeRunsCount").textContent = "0";
+        renderHistoryRunSelector();
+        renderHistoryDetail();
+        if (showNotify) showToast(data.statusMessage || "Failed to load InfluxDB runs.", false);
+        return;
+      }
+
+      state.history.runs = data.runs || [];
+      if (banner) banner.textContent = data.statusMessage;
+      if ($("badgeRunsCount")) $("badgeRunsCount").textContent = String(state.history.runs.length);
+
+      // Keep previous selection if still available; otherwise pick the most recent run
+      const stillExists = state.history.selectedRunId &&
+        state.history.runs.some((r) => r.runId === state.history.selectedRunId);
+      if (!stillExists) {
+        state.history.selectedRunId = state.history.runs[0]?.runId || null;
+      }
+
+      renderHistoryRunSelector();
+
+      if (state.history.selectedRunId) {
+        await loadHistoryRunDetail(state.history.selectedRunId);
+      } else {
+        state.history.detail = null;
+        renderHistoryDetail();
+      }
+
+      if (showNotify) showToast(`Loaded ${state.history.runs.length} run(s) from InfluxDB.`, true);
+    } catch (err) {
+      if (banner) banner.textContent = `Error querying InfluxDB: ${err.message}`;
+      if (showNotify) showToast(`History refresh failed: ${err.message}`, false);
+    } finally {
+      state.history.loading = false;
+      if (state.activeTab === "history") {
+        requestAnimationFrame(drawHistoryChart);
+      }
+    }
+  }
+
+  function renderHistoryRunSelector() {
+    const select = $("historyRunSelect");
+    if (!select) return;
+    const runs = state.history.runs || [];
+    if (runs.length === 0) {
+      select.innerHTML = `<option value="">No persisted runs found</option>`;
+      select.disabled = true;
+      return;
+    }
+
+    select.disabled = false;
+    select.innerHTML = runs.map((r) => {
+      const label = `${r.runId} (${r.pointCount.toLocaleString()} pts · ${r.deviceCount} dev)`;
+      const selected = r.runId === state.history.selectedRunId ? "selected" : "";
+      return `<option value="${escapeHtml(r.runId)}" ${selected}>${escapeHtml(label)}</option>`;
+    }).join("");
+  }
+
+  async function loadHistoryRunDetail(runId) {
+    if (!runId) {
+      state.history.detail = null;
+      renderHistoryDetail();
+      return;
+    }
+
+    state.history.selectedRunId = runId;
+    state.history.loading = true;
+    state.history.hoverIndex = null;
+    if ($("historyChartSubtitle")) {
+      $("historyChartSubtitle").textContent = `Loading run '${runId}' from InfluxDB…`;
+    }
+
+    try {
+      const res = await fetch(`/api/history/runs/${encodeURIComponent(runId)}?maxPoints=240`);
+      const data = await res.json();
+      state.history.detail = data;
+      renderHistoryDetail();
+    } catch (err) {
+      state.history.detail = {
+        available: false,
+        statusMessage: `Failed to load run '${runId}': ${err.message}`,
+        runId,
+        totalPoints: 0,
+        devices: [],
+        series: []
+      };
+      renderHistoryDetail();
+    } finally {
+      state.history.loading = false;
+      if (state.activeTab === "history") {
+        requestAnimationFrame(drawHistoryChart);
+      }
+    }
+  }
+
+  function renderHistoryDetail() {
+    const detail = state.history.detail;
+    const summaryEl = $("historyDeviceSummary");
+
+    if (!detail || !detail.available) {
+      $("histKpiPoints").textContent = "—";
+      $("histKpiRunId").textContent = detail?.statusMessage || "No run selected";
+      $("histKpiDevices").textContent = "—";
+      $("histKpiDeviceTypes").textContent = "—";
+      $("histKpiStart").textContent = "—";
+      $("histKpiEnd").textContent = "—";
+      $("historyChartSubtitle").textContent = detail?.statusMessage || "Select a persisted simulation run to inspect its power timeline.";
+      if (summaryEl) {
+        summaryEl.innerHTML = `<div class="empty-hint">${escapeHtml(detail?.statusMessage || "No persisted run loaded yet.")}</div>`;
+      }
+      drawHistoryChart();
+      return;
+    }
+
+    const devices = detail.devices || [];
+    const deviceTypes = [...new Set(devices.map((d) => d.deviceType))].join(", ") || "—";
+
+    $("histKpiPoints").textContent = Number(detail.totalPoints || 0).toLocaleString();
+    $("histKpiRunId").textContent = `run_id: ${detail.runId}`;
+    $("histKpiDevices").textContent = String(devices.length);
+    $("histKpiDeviceTypes").textContent = deviceTypes;
+    $("histKpiStart").textContent = detail.firstVirtualTime ? fmtIsoTime(detail.firstVirtualTime, true) : "—";
+    $("histKpiEnd").textContent = detail.lastVirtualTime ? fmtIsoTime(detail.lastVirtualTime, true) : "—";
+    $("historyChartSubtitle").textContent =
+      `Run '${detail.runId}' · ${(detail.series || []).length} timeline points plotted from ${Number(detail.totalPoints || 0).toLocaleString()} persisted records`;
+
+    if (summaryEl) {
+      if (devices.length === 0) {
+        summaryEl.innerHTML = `<div class="empty-hint">No device telemetry records found for this run.</div>`;
+      } else {
+        summaryEl.innerHTML = `
+          <div class="history-table-wrap">
+            <table class="history-table">
+              <thead>
+                <tr>
+                  <th>Device</th>
+                  <th>Points</th>
+                  <th>Avg / Min / Max (kW)</th>
+                  <th>Latest Energy</th>
+                  <th>Last Seq</th>
+                  <th>Quality Distribution</th>
+                  <th>Virtual Time Span (UTC)</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${devices.map((d) => {
+                  const qDist = Object.entries(d.qualityCounts || {})
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([q, cnt]) => `${qualityBadge(q)} <span class="seq-tag">×${cnt}</span>`)
+                    .join(" ");
+                  const span = d.firstVirtualTime && d.lastVirtualTime
+                    ? `${fmtIsoTime(d.firstVirtualTime, true)} → ${fmtIsoTime(d.lastVirtualTime, true)}`
+                    : "—";
+                  return `
+                    <tr>
+                      <td>
+                        <strong>${deviceIcon(d.deviceType)} ${escapeHtml(d.deviceId)}</strong>
+                        <div class="container-sub">${escapeHtml(d.deviceType)}</div>
+                      </td>
+                      <td class="history-mono">${Number(d.pointCount).toLocaleString()}</td>
+                      <td class="history-mono">${fmtNum(d.avgPowerKw)} / ${fmtNum(d.minPowerKw)} / ${fmtNum(d.maxPowerKw)}</td>
+                      <td class="history-mono">${fmtNum(d.latestEnergyKwh)} kWh</td>
+                      <td class="history-mono">#${d.lastSequenceNumber}</td>
+                      <td><div class="quality-dist">${qDist || qualityBadge(d.lastQualityStatus)}</div></td>
+                      <td class="history-mono" style="font-size:0.74rem;color:var(--text-muted);">${escapeHtml(span)}</td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+    }
+
+    drawHistoryChart();
   }
 
   // --- Log Viewer Modal ---
@@ -1235,8 +1542,15 @@
     if (!bar) return;
 
     if (mode === "exec") {
+      const influxShortcuts = serviceName === "influxdb"
+        ? `
+          <button class="btn btn-xs btn-primary" data-term-scope="${scope}" data-term-send="influx ping" data-term-enter="true">influx ping</button>
+          <button class="btn btn-xs btn-ghost" data-term-scope="${scope}" data-term-send="influx bucket list" data-term-enter="true">bucket list</button>
+        `
+        : "";
       bar.innerHTML = `
         <span class="quickbar-label">Shell Shortcuts</span>
+        ${influxShortcuts}
         <button class="btn btn-xs btn-ghost" data-term-scope="${scope}" data-term-send="ls -la" data-term-enter="true">ls -la</button>
         <button class="btn btn-xs btn-ghost" data-term-scope="${scope}" data-term-send="env | sort" data-term-enter="true">env</button>
         <button class="btn btn-xs btn-ghost" data-term-scope="${scope}" data-term-send="exit" data-term-enter="true">exit</button>
@@ -1524,6 +1838,24 @@
       });
     });
 
+    // History legend toggles & controls
+    document.querySelectorAll("#historyChartLegend .legend-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const s = btn.dataset.histSeries;
+        state.history.visibleSeries[s] = !state.history.visibleSeries[s];
+        btn.classList.toggle("active", state.history.visibleSeries[s]);
+        drawHistoryChart();
+      });
+    });
+
+    $("historyRunSelect")?.addEventListener("change", (e) => {
+      loadHistoryRunDetail(e.target.value);
+    });
+
+    $("btnRefreshHistory")?.addEventListener("click", () => {
+      loadHistoryRuns(true);
+    });
+
     // Header Play/Pause
     $("hdrMasterToggle").addEventListener("click", async (evt) => {
       const cmd = evt.currentTarget.dataset.nextCmd || "Pause";
@@ -1746,6 +2078,7 @@
 
     window.addEventListener("resize", () => {
       if (state.activeTab === "overview") drawChart();
+      if (state.activeTab === "history") drawHistoryChart();
       if (state.activeTab === "tools") toolsTerminal.fit();
       if (state.consoleModal.open) modalTerminal.fit();
     });

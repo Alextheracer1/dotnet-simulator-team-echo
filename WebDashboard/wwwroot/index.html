@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Energy Twin 2026 — Control &amp; Telemetry Dashboard</title>
   <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=2" />
-  <link rel="stylesheet" href="/styles.css?v=2" />
+  <link rel="stylesheet" href="/styles.css?v=3" />
 </head>
 <body>
   <div class="app-shell">
@@ -37,6 +37,7 @@
       <div class="topbar-status" id="connectionPills">
         <span class="pill pill-muted" id="pillSignalR"><span class="dot"></span>Live</span>
         <span class="pill pill-muted" id="pillRabbit"><span class="dot"></span>RabbitMQ</span>
+        <span class="pill pill-muted" id="pillInflux"><span class="dot"></span>InfluxDB</span>
         <span class="pill pill-muted" id="pillMaster"><span class="dot"></span>Master</span>
         <span class="pill pill-muted" id="pillWeather"><span class="dot"></span>Weather</span>
         <span class="pill pill-muted" id="pillDocker"><span class="dot"></span>Docker</span>
@@ -51,8 +52,11 @@
       <button class="nav-tab" data-tab="simulators" role="tab" aria-selected="false">
         Simulators &amp; Controls
       </button>
+      <button class="nav-tab" data-tab="history" role="tab" aria-selected="false">
+        History &amp; Persistence <span class="tab-badge" id="badgeRunsCount">—</span>
+      </button>
       <button class="nav-tab" data-tab="containers" role="tab" aria-selected="false">
-        Core Containers <span class="tab-badge" id="badgeCoreCount">0/9</span>
+        Core Containers <span class="tab-badge" id="badgeCoreCount">0/11</span>
       </button>
       <button class="nav-tab" data-tab="tools" role="tab" aria-selected="false">
         Tools <span class="tab-badge" id="badgeToolsCount">0/2</span>
@@ -205,7 +209,96 @@
         <div class="sim-devices-grid" id="simulatorControlGrid"></div>
       </section>
 
-      <!-- TAB 3: CORE CONTAINERS -->
+      <!-- TAB 3: HISTORY & PERSISTENCE (INFLUXDB) -->
+      <section class="tab-panel" id="tab-history">
+        <div class="toolbar-card">
+          <div>
+            <h2 class="panel-title">History &amp; Persistence (InfluxDB)</h2>
+            <p class="panel-subtitle" id="historyBannerStatus">Select a persisted simulation run from InfluxDB bucket <code>sensordata</code>…</p>
+          </div>
+          <div class="toolbar-actions">
+            <select id="historyRunSelect" class="input input-sm history-run-select" aria-label="Simulation run_id">
+              <option value="">Loading runs…</option>
+            </select>
+            <button class="btn btn-sm btn-primary" id="btnRefreshHistory">↻ Refresh</button>
+            <a class="btn btn-sm btn-ghost" id="historyInfluxUiLink" href="http://localhost:8086" target="_blank" rel="noopener noreferrer">
+              📊 Open InfluxDB UI ↗
+            </a>
+          </div>
+        </div>
+
+        <div class="kpi-grid history-kpi-grid">
+          <div class="kpi-card kpi-gen">
+            <div class="kpi-header">
+              <span class="kpi-label">Persisted Points</span>
+              <span class="kpi-tag" id="histKpiBucket">sensordata</span>
+            </div>
+            <div class="kpi-value" id="histKpiPoints">—</div>
+            <div class="kpi-sub" id="histKpiRunId">No run selected</div>
+          </div>
+
+          <div class="kpi-card kpi-battery">
+            <div class="kpi-header">
+              <span class="kpi-label">Tracked Devices</span>
+              <span class="kpi-tag">LB05 Schema</span>
+            </div>
+            <div class="kpi-value" id="histKpiDevices">—</div>
+            <div class="kpi-sub" id="histKpiDeviceTypes">—</div>
+          </div>
+
+          <div class="kpi-card kpi-load">
+            <div class="kpi-header">
+              <span class="kpi-label">Virtual Start</span>
+              <span class="kpi-tag">UTC</span>
+            </div>
+            <div class="kpi-value history-kpi-time" id="histKpiStart">—</div>
+            <div class="kpi-sub">First persisted sample</div>
+          </div>
+
+          <div class="kpi-card kpi-net">
+            <div class="kpi-header">
+              <span class="kpi-label">Virtual End</span>
+              <span class="kpi-tag">UTC</span>
+            </div>
+            <div class="kpi-value history-kpi-time" id="histKpiEnd">—</div>
+            <div class="kpi-sub">Latest persisted sample</div>
+          </div>
+        </div>
+
+        <div class="panel chart-panel" style="margin-bottom: 1.25rem;">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Persisted Power Flow (kW)</h2>
+              <p class="panel-subtitle" id="historyChartSubtitle">Historical virtual-time power trajectory loaded from InfluxDB</p>
+            </div>
+            <div class="chart-legend" id="historyChartLegend">
+              <button class="legend-item active" data-hist-series="pv"><span class="swatch swatch-pv"></span>PV</button>
+              <button class="legend-item active" data-hist-series="wind"><span class="swatch swatch-wind"></span>Wind</button>
+              <button class="legend-item active" data-hist-series="charger"><span class="swatch swatch-charger"></span>Charger</button>
+              <button class="legend-item active" data-hist-series="battery"><span class="swatch swatch-battery"></span>Battery</button>
+              <button class="legend-item active" data-hist-series="net"><span class="swatch swatch-net"></span>Net Grid</button>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="historyPowerChart"></canvas>
+            <div class="chart-tooltip hidden" id="historyChartTooltip"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Persisted Device Summary</h2>
+              <p class="panel-subtitle">Aggregated power statistics, cumulative energy, last sequence number &amp; quality status per device</p>
+            </div>
+          </div>
+          <div id="historyDeviceSummary">
+            <div class="empty-hint">Select a simulation run above to inspect persisted device metrics.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: CORE CONTAINERS -->
       <section class="tab-panel" id="tab-containers">
         <div class="toolbar-card">
           <div>
@@ -232,6 +325,9 @@
             <button class="btn btn-ghost" id="btnRefreshTools">↻ Refresh</button>
             <a class="btn btn-primary" href="http://localhost:15672" target="_blank" rel="noopener noreferrer">
               🐇 Open RabbitMQ UI (:15672)
+            </a>
+            <a class="btn btn-ghost" id="toolsInfluxLink" href="http://localhost:8086" target="_blank" rel="noopener noreferrer">
+              📊 InfluxDB UI (:8086)
             </a>
             <a class="btn btn-ghost" href="http://localhost:5005" target="_blank" rel="noopener noreferrer">
               🌤️ Weather API (:5005)
@@ -374,6 +470,6 @@
 
   <script src="/vendor/xterm/xterm.js?v=2"></script>
   <script src="/vendor/xterm/addon-fit.js?v=2"></script>
-  <script src="/app.js?v=2"></script>
+  <script src="/app.js?v=3"></script>
 </body>
 </html>

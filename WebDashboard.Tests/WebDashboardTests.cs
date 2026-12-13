@@ -314,4 +314,170 @@ public sealed class WebDashboardTests
         var normalized = DockerTerminalService.NormalizeBareNewlinesForTerminal(combined.ToArray());
         Assert.Equal("Line 1\r\nLine 2\r\nLine 3\r\n", Encoding.UTF8.GetString(normalized));
     }
+
+    [Fact]
+    public void DockerContainerService_CatalogIncludesInfluxDbAndPersistenceWorker_WithSafeStartupStopOrder()
+    {
+        var influx = DockerContainerService.StackCatalog.Single(e => e.ServiceName == "influxdb");
+        var worker = DockerContainerService.StackCatalog.Single(e => e.ServiceName == "telemetry-persistence-worker");
+
+        Assert.Equal("energy-twin-influxdb", influx.ExpectedContainerName);
+        Assert.Equal("core", influx.Category);
+        Assert.Equal("Infrastructure", influx.RoleGroup);
+
+        Assert.Equal("energy-twin-persistence-worker", worker.ExpectedContainerName);
+        Assert.Equal("core", worker.Category);
+        Assert.Equal("Persistence", worker.RoleGroup);
+
+        var startup = DockerContainerService.OrderedStartupServices.ToList();
+        Assert.Contains("influxdb", startup);
+        Assert.Contains("telemetry-persistence-worker", startup);
+        Assert.True(startup.IndexOf("influxdb") < startup.IndexOf("telemetry-persistence-worker"));
+
+        var stopSims = DockerContainerService.OrderedStopSimulatorServices.ToList();
+        Assert.Contains("telemetry-persistence-worker", stopSims);
+        Assert.DoesNotContain("influxdb", stopSims);
+        Assert.DoesNotContain("rabbitmq", stopSims);
+    }
+
+    [Fact]
+    public void TelemetryStore_TracksSequenceNumberQualityStatusAndInfluxHealth()
+    {
+        var store = new TelemetryStore();
+        var t0 = new DateTimeOffset(2026, 12, 13, 18, 0, 0, TimeSpan.Zero);
+
+        store.UpdateInfluxHealth(new WebDashboard.Models.InfluxHealthInfo(
+            IsReachable: true,
+            Status: "Healthy",
+            Version: "2.9.1",
+            Bucket: "sensordata",
+            Organization: "dotnet",
+            PublicUrl: "http://localhost:8086"));
+
+        store.IngestTelemetry(new DeviceTelemetryMessage
+        {
+            DeviceId = "pv-1",
+            DeviceType = "pv",
+            OperatingState = 2,
+            ActivePowerWatts = 4500,
+            SequenceNumber = 42,
+            QualityStatus = "T_UNCERT"
+        }, t0);
+
+        store.IngestTelemetry(new DeviceTelemetryMessage
+        {
+            DeviceId = "battery-1",
+            DeviceType = "battery",
+            OperatingState = 3,
+            ErrorCode = 101,
+            ActivePowerWatts = 0,
+            SequenceNumber = 7,
+            QualityStatus = string.Empty
+        }, t0);
+
+        var snap = store.BuildSnapshot(t0.AddSeconds(1));
+
+        Assert.True(snap.Connections.InfluxDbReachable);
+        Assert.Equal("Healthy", snap.Connections.InfluxDbStatus);
+        Assert.Equal("sensordata", snap.Connections.InfluxDbBucket);
+        Assert.Equal("http://localhost:8086", snap.Connections.InfluxDbPublicUrl);
+
+        var pv = snap.Devices.Single(d => d.DeviceType == "pv");
+        Assert.Equal(42, pv.SequenceNumber);
+        Assert.Equal("T_UNCERT", pv.QualityStatus);
+
+        var battery = snap.Devices.Single(d => d.DeviceType == "battery");
+        Assert.Equal(7, battery.SequenceNumber);
+        Assert.Equal("ERR", battery.QualityStatus);
+    }
+
+    [Fact]
+    public void InfluxDbQueryService_ParseRunsFromCsv_AggregatesMultiTableCountsAndVirtualRange()
+    {
+        const string csv = """
+            #group,false,false,true,true,true,false
+            #datatype,string,long,string,string,string,long
+            #default,counts,,,,,
+            ,result,table,device_id,device_type,run_id,_value
+            ,counts,0,pv-1,pv,run-older,12
+            ,counts,1,battery-1,battery,run-older,8
+            ,counts,2,pv-1,pv,lb05-e2e-proof,30
+            ,counts,3,wind-1,wind,lb05-e2e-proof,30
+
+            #group,false,false,false,true,true,true
+            #datatype,string,long,dateTime:RFC3339,string,string,string
+            #default,firsts,,,,,
+            ,result,table,_time,device_id,device_type,run_id
+            ,firsts,0,2025-07-15T08:00:00Z,pv-1,pv,run-older
+            ,firsts,1,2025-07-16T06:00:00Z,pv-1,pv,lb05-e2e-proof
+
+            #group,false,false,false,true,true,true
+            #datatype,string,long,dateTime:RFC3339,string,string,string
+            #default,lasts,,,,,
+            ,result,table,_time,device_id,device_type,run_id
+            ,lasts,0,2025-07-15T12:00:00Z,pv-1,pv,run-older
+            ,lasts,1,2025-07-16T14:00:00Z,wind-1,wind,lb05-e2e-proof
+            """;
+
+        var runs = InfluxDbQueryService.ParseRunsFromCsv(csv);
+
+        Assert.Equal(2, runs.Count);
+        Assert.Equal("lb05-e2e-proof", runs[0].RunId);
+        Assert.Equal(60, runs[0].PointCount);
+        Assert.Equal(2, runs[0].DeviceCount);
+        Assert.Equal(new DateTimeOffset(2025, 7, 16, 6, 0, 0, TimeSpan.Zero), runs[0].FirstVirtualTime);
+        Assert.Equal(new DateTimeOffset(2025, 7, 16, 14, 0, 0, TimeSpan.Zero), runs[0].LastVirtualTime);
+        Assert.Contains("pv", runs[0].DeviceTypes);
+        Assert.Contains("wind", runs[0].DeviceTypes);
+
+        Assert.Equal("run-older", runs[1].RunId);
+        Assert.Equal(20, runs[1].PointCount);
+    }
+
+    [Fact]
+    public void InfluxDbQueryService_ParseRunDetailFromCsv_ComputesDeviceStatsAndGridBalanceSeries()
+    {
+        const string csv = """
+            #group,false,false,false,true,true,false,false,false,false
+            #datatype,string,long,dateTime:RFC3339,string,string,double,double,string,long
+            #default,_result,,,,,,,,
+            ,result,table,_time,device_id,device_type,active_power_w,cumulative_energy_kwh,quality_status,sequence_number
+            ,,0,2025-07-15T10:00:00Z,pv-1,pv,6000,10.5,GOOD,1
+            ,,0,2025-07-15T11:00:00Z,pv-1,pv,8000,18.5,T_UNCERT,2
+            ,,1,2025-07-15T10:00:00Z,charger-1,charger,-5000,5.0,GOOD,1
+            ,,1,2025-07-15T11:00:00Z,charger-1,charger,-4000,9.0,GOOD,2
+            ,,2,2025-07-15T11:00:00Z,battery-1,battery,1000,2.5,GOOD,2
+            """;
+
+        var detail = InfluxDbQueryService.ParseRunDetailFromCsv(csv, "lb05-proof", "sensordata");
+
+        Assert.True(detail.Available);
+        Assert.Equal(5, detail.TotalPoints);
+        Assert.Equal(3, detail.Devices.Count);
+        Assert.Equal(2, detail.Series.Count);
+
+        var pv = detail.Devices.Single(d => d.DeviceId == "pv-1");
+        Assert.Equal(2, pv.PointCount);
+        Assert.Equal(7.0, pv.AvgPowerKw);
+        Assert.Equal(6.0, pv.MinPowerKw);
+        Assert.Equal(8.0, pv.MaxPowerKw);
+        Assert.Equal(18.5, pv.LatestEnergyKwh);
+        Assert.Equal(2, pv.LastSequenceNumber);
+        Assert.Equal("T_UNCERT", pv.LastQualityStatus);
+        Assert.Equal(1, pv.QualityCounts["GOOD"]);
+        Assert.Equal(1, pv.QualityCounts["T_UNCERT"]);
+
+        // t0: PV 6 kW - Charger 5 kW = +1 kW
+        Assert.Equal(6.0, detail.Series[0].PvKw);
+        Assert.Equal(5.0, detail.Series[0].ChargerKw);
+        Assert.Equal(1.0, detail.Series[0].NetGridKw);
+
+        // t1: PV 8 kW - Charger 4 kW - Battery 1 kW = +3 kW
+        Assert.Equal(8.0, detail.Series[1].PvKw);
+        Assert.Equal(4.0, detail.Series[1].ChargerKw);
+        Assert.Equal(1.0, detail.Series[1].BatteryKw);
+        Assert.Equal(3.0, detail.Series[1].NetGridKw);
+
+        Assert.Equal("run\\\"test\\\\1", InfluxDbQueryService.EscapeFluxString("run\"test\\1"));
+    }
 }

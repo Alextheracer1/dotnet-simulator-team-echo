@@ -19,7 +19,12 @@ public sealed record SystemConnections(
     bool MasterReachable,
     bool WeatherApiReachable,
     bool DockerAvailable,
-    string DockerStatusMessage);
+    string DockerStatusMessage,
+    bool InfluxDbReachable = false,
+    string InfluxDbStatus = "Offline",
+    string InfluxDbBucket = "sensordata",
+    string InfluxDbOrg = "dotnet",
+    string InfluxDbPublicUrl = "http://localhost:8086");
 
 public sealed record MasterStatus(
     bool IsReachable,
@@ -91,7 +96,9 @@ public sealed record SimulatorDeviceView(
     DateTimeOffset? LastUpdatedUtc,
     long MessageCount,
     IReadOnlyList<string> ActiveSources,
-    IReadOnlyDictionary<string, double> Metrics);
+    IReadOnlyDictionary<string, double> Metrics,
+    long SequenceNumber = 0,
+    string QualityStatus = "");
 
 public sealed record PowerHistoryPoint(
     DateTimeOffset TimestampUtc,
@@ -153,3 +160,52 @@ public sealed record ContainerLogsDto(
     int LineCount,
     IReadOnlyList<string> Lines,
     DateTimeOffset FetchedAtUtc);
+
+public sealed record InfluxHealthInfo(
+    bool IsReachable,
+    string Status,
+    string Version,
+    string Bucket,
+    string Organization,
+    string PublicUrl);
+
+public sealed record InfluxRunSummary(
+    string RunId,
+    long PointCount,
+    int DeviceCount,
+    DateTimeOffset? FirstVirtualTime,
+    DateTimeOffset? LastVirtualTime,
+    IReadOnlyList<string> DeviceTypes);
+
+public sealed record InfluxRunsResponse(
+    bool Available,
+    string StatusMessage,
+    string Bucket,
+    string Organization,
+    string PublicUrl,
+    IReadOnlyList<InfluxRunSummary> Runs);
+
+public sealed record InfluxDeviceRunStats(
+    string DeviceId,
+    string DeviceType,
+    long PointCount,
+    DateTimeOffset? FirstVirtualTime,
+    DateTimeOffset? LastVirtualTime,
+    double AvgPowerKw,
+    double MinPowerKw,
+    double MaxPowerKw,
+    double LatestEnergyKwh,
+    long LastSequenceNumber,
+    string LastQualityStatus,
+    IReadOnlyDictionary<string, long> QualityCounts);
+
+public sealed record InfluxRunDetailResponse(
+    bool Available,
+    string StatusMessage,
+    string RunId,
+    string Bucket,
+    long TotalPoints,
+    DateTimeOffset? FirstVirtualTime,
+    DateTimeOffset? LastVirtualTime,
+    IReadOnlyList<InfluxDeviceRunStats> Devices,
+    IReadOnlyList<PowerHistoryPoint> Series);

@@ -49,6 +49,14 @@ public static class Program
             tests.DockerTerminalService_TryParseHttpUpgradeHeader_ExtractsStatusAndPreservesLeftoverPayload);
         Run("DockerStreamDemuxer_HandlesSplitFramesAndNormalizesNewlines",
             tests.DockerTerminalService_DockerStreamDemuxer_HandlesSplitFramesAndNormalizesNewlines);
+        Run("CatalogIncludesInfluxDbAndPersistenceWorker_SafeStartStopOrder",
+            tests.DockerContainerService_CatalogIncludesInfluxDbAndPersistenceWorker_WithSafeStartupStopOrder);
+        Run("TelemetryStore_TracksSequenceNumberQualityStatusAndInfluxHealth",
+            tests.TelemetryStore_TracksSequenceNumberQualityStatusAndInfluxHealth);
+        Run("InfluxDbQueryService_ParseRunsFromCsv_MultiTableAggregation",
+            tests.InfluxDbQueryService_ParseRunsFromCsv_AggregatesMultiTableCountsAndVirtualRange);
+        Run("InfluxDbQueryService_ParseRunDetailFromCsv_StatsAndGridSeries",
+            tests.InfluxDbQueryService_ParseRunDetailFromCsv_ComputesDeviceStatsAndGridBalanceSeries);
 
         Console.WriteLine("=================================================================");
         Console.WriteLine($"Result: {passed}/{passed + failed} passed, {failed} failed.");

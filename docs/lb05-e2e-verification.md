@@ -19,8 +19,9 @@ Feldgeräte (Modbus 1502–1505) ──► ModbusRabbitMqGateway ──► Rabbi
 
 > [!NOTE]
 > **Hinweise zur Verifikationsumgebung:**
-> - Alle automatisierten Unit- und Integrationstests (**189/189 Tests über 9 Suites**, inkl. `TeamInfluxDbShared.Tests` und `TelemetryPersistenceWorker.Tests`) sind lokal ausgeführt und bestanden.
+> - Alle automatisierten Unit- und Integrationstests (**193/193 Tests über 9 Suites**, inkl. `TeamInfluxDbShared.Tests`, `TelemetryPersistenceWorker.Tests` und `WebDashboard.Tests`) sind lokal ausgeführt und bestanden.
 > - Die Container-Basispersistenz von `influxdb:2.9.1` (Retention `0`, DBRP `sensordata.autogen`, Neustart-Persistenz) ist in [`docs/tutorial-influxdb.md`](tutorial-influxdb.md#6-verifikationsnachweis) dokumentiert.
+> - Alternativ zur manuellen Multi-Terminal-Ausführung unten läuft der Worker auch als Container `telemetry-persistence-worker` im vollständigen Docker-Compose-Stack (`docker compose up -d --build`); gespeicherte Runs lassen sich zusätzlich direkt im `WebDashboard` (`http://localhost:8080`, Tab **History & Persistence**) prüfen.
 > - In einer lokalen Docker-Umgebung kann der vollständige Live-Durchlauf mit `run_id = lb05-e2e-proof` anhand der nachfolgenden Schritte 1:1 nachvollzogen und in Abschnitt 8 protokolliert werden.
 
 ---

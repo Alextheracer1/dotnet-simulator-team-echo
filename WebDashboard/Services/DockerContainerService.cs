@@ -36,14 +36,16 @@ public sealed partial class DockerContainerService : IDisposable
     public static readonly IReadOnlyList<ServiceCatalogEntry> StackCatalog =
     [
         new("rabbitmq", "energy-twin-rabbitmq", "RabbitMQ Broker", "AMQP message broker & topic exchange (sim.exchange)", "Infrastructure", "core", 1),
-        new("simulations-master", "energy-twin-simulations-master", "Simulations-Master", "Central virtual clock & time-step barrier (TCP 1510)", "Infrastructure", "core", 2),
-        new("weather-simulator", "energy-twin-weather-simulator", "Weather Simulator", "Salzburg CSV weather & solar position REST/Push API", "Data", "core", 3),
-        new("pv-simulator", "energy-twin-pv-simulator", "PV Simulator", "Photovoltaics generator (Modbus 1504, Weather CB 6000)", "Generator", "core", 4),
-        new("windturbine-simulator", "energy-twin-windturbine", "Wind Turbine Simulator", "Vestas V90 wind turbine (Modbus 1505, Weather CB 6100)", "Generator", "core", 5),
-        new("battery", "energy-twin-battery", "Battery Storage", "Grid battery storage simulator (Modbus 1503)", "Storage", "core", 6),
-        new("dual-port-charger", "energy-twin-dual-port-charger", "Dual-Port Charger", "2-port DC fast charging station (Modbus 1502)", "Load", "core", 7),
-        new("modbus-rabbitmq-gateway", "energy-twin-modbus-gateway", "Modbus-RabbitMQ Gateway", "Polls Modbus 1502–1505 and bridges commands via AMQP", "Bridge", "core", 8),
-        new("web-dashboard", "energy-twin-web-dashboard", "Web Dashboard", "Management UI & live telemetry console (this container)", "Dashboard", "core", 9, IsDashboardSelf: true),
+        new("influxdb", "energy-twin-influxdb", "InfluxDB Time-Series DB", "InfluxDB 2.9.1 persistence store (org: dotnet, bucket: sensordata, :8086)", "Infrastructure", "core", 2),
+        new("simulations-master", "energy-twin-simulations-master", "Simulations-Master", "Central virtual clock & time-step barrier (TCP 1510)", "Infrastructure", "core", 3),
+        new("weather-simulator", "energy-twin-weather-simulator", "Weather Simulator", "Salzburg CSV weather & solar position REST/Push API", "Data", "core", 4),
+        new("pv-simulator", "energy-twin-pv-simulator", "PV Simulator", "Photovoltaics generator (Modbus 1504, Weather CB 6000)", "Generator", "core", 5),
+        new("windturbine-simulator", "energy-twin-windturbine", "Wind Turbine Simulator", "Vestas V90 wind turbine (Modbus 1505, Weather CB 6100)", "Generator", "core", 6),
+        new("battery", "energy-twin-battery", "Battery Storage", "Grid battery storage simulator (Modbus 1503)", "Storage", "core", 7),
+        new("dual-port-charger", "energy-twin-dual-port-charger", "Dual-Port Charger", "2-port DC fast charging station (Modbus 1502)", "Load", "core", 8),
+        new("modbus-rabbitmq-gateway", "energy-twin-modbus-gateway", "Modbus-RabbitMQ Gateway", "Polls Modbus 1502–1505 and bridges commands via AMQP", "Bridge", "core", 9),
+        new("telemetry-persistence-worker", "energy-twin-persistence-worker", "Telemetry Persistence Worker", "Consumes sim.telemetry.# from RabbitMQ and writes time-series points to InfluxDB", "Persistence", "core", 10),
+        new("web-dashboard", "energy-twin-web-dashboard", "Web Dashboard", "Management UI & live telemetry console (this container)", "Dashboard", "core", 11, IsDashboardSelf: true),
         new("rabbitmq-viewer", "energy-twin-rabbitmq-viewer", "RabbitMQ CLI Viewer", "On-demand Spectre.Console telemetry monitor (profile: tools)", "Tool", "tools", 101, PreferredImageName: "energy-twin-rabbitmq-viewer:latest"),
         new("modbus-diagnose-client", "energy-twin-modbus-diagnose", "Modbus Diagnose Client", "On-demand interactive Modbus register read/write CLI (profile: tools)", "Tool", "tools", 102, PreferredImageName: "energy-twin-modbus-diagnose:latest")
     ];
@@ -54,20 +56,23 @@ public sealed partial class DockerContainerService : IDisposable
     private static readonly Dictionary<string, ServiceCatalogEntry> CatalogByContainerName =
         StackCatalog.ToDictionary(e => e.ExpectedContainerName, StringComparer.OrdinalIgnoreCase);
 
-    private static readonly string[] OrderedStartupServices =
+    public static IReadOnlyList<string> OrderedStartupServices { get; } =
     [
         "rabbitmq",
+        "influxdb",
         "simulations-master",
         "weather-simulator",
         "pv-simulator",
         "windturbine-simulator",
         "battery",
         "dual-port-charger",
-        "modbus-rabbitmq-gateway"
+        "modbus-rabbitmq-gateway",
+        "telemetry-persistence-worker"
     ];
 
-    private static readonly string[] OrderedStopSimulatorServices =
+    public static IReadOnlyList<string> OrderedStopSimulatorServices { get; } =
     [
+        "telemetry-persistence-worker",
         "modbus-rabbitmq-gateway",
         "dual-port-charger",
         "battery",
@@ -856,7 +861,7 @@ public sealed partial class DockerContainerService : IDisposable
         }
 
         return errors.Count == 0
-            ? new ActionResultDto(true, stopped == 0 ? "No simulator containers were running." : $"Stopped {stopped} simulator container(s) (RabbitMQ & Dashboard kept running).")
+            ? new ActionResultDto(true, stopped == 0 ? "No simulator containers were running." : $"Stopped {stopped} simulator/worker container(s) (RabbitMQ, InfluxDB & Dashboard kept running).")
             : new ActionResultDto(false, $"Stopped {stopped}, errors: {string.Join("; ", errors)}");
     }
 
