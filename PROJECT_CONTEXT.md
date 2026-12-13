@@ -24,7 +24,11 @@ Das Gesamtsystem bildet ein verteiltes Digital-Twin-System zur Energiesimulation
 | **TeamRabbitMQShared** | Class Library | RabbitMQ | Gemeinsame Publisher-/Consumer-Infrastruktur und Telemetrie-Mapping. |
 | **RabbitMqViewer** | Console App | RabbitMQ | Zeigt Live-Telemetrie an. |
 | **WebDashboard** | Web App (ASP.NET Core + SignalR) | HTTP/WS `8080`, Docker Socket | Zentrales Web-Dashboard für Live-Telemetrie, Energiebilanz, Remote-Steuerung (Master & Feldgeräte), Docker-Orchestrierung (Core & Tools) und 100% offline-fähige interaktive `xterm.js`-Konsole. (*Alexander Graf*) |
-| **TeamRabbitMQShared.Tests** | Testprojekt | – | Tests der RabbitMQ-Shared-Bibliothek. |
+| **TeamRabbitMQShared.Tests** | Testprojekt | – | Tests für Messaging, Modbus-Mapping, LB05 `SequenceNumber`/`QualityStatus` & Deduplizierung. |
+| **TeamInfluxDbShared** | Class Library | InfluxDB `8086` | LB05-Persistenzvertrag (`IInfluxDbPersistence`), `InfluxDbOptions`, `TelemetryPointMapper` & `InfluxDbPersistenceService`. (*Nazar Burdeinyi*) |
+| **TeamInfluxDbShared.Tests** | Testprojekt | – | Unit-Tests für InfluxDB-Point-Mapping, Validierung & Retry-Verhalten. (*Nazar Burdeinyi*) |
+| **TelemetryPersistenceWorker** | Console App (`BackgroundService`) | RabbitMQ `5672` / InfluxDB `8086` | Eigenständiger LB05-Persistenz-Worker mit `Host.CreateApplicationBuilder`, DI, `run_id`, manueller Queue `q.sim.telemetry.influxdb` & Graceful Shutdown. (*Nikolas Giesen*) |
+| **TelemetryPersistenceWorker.Tests** | Testprojekt | – | Unit-Tests für Ack/Nack, ungültiges JSON, DB-Ausfall + 3s Cooldown, `run_id`-Auflösung & DI. (*Nikolas Giesen*) |
 | **WebDashboard.Tests** | Testprojekt | – | Unit-Tests für `TelemetryStore`, `DockerContainerService` (Filter, Tool-Create, Image-Matching) und `DockerTerminalService` (HTTP-101-Upgrade & Non-TTY-Demuxing). |
 
 ### 1.2 Interaktions- & Kommunikationsmuster
@@ -119,6 +123,17 @@ Das Gesamtsystem bildet ein verteiltes Digital-Twin-System zur Energiesimulation
 - **Synchronisation & ACK-Reihenfolge:** Bei jedem Master-`TimeStep` pusht `WeatherSimulationMasterWorker` via `WeatherSnapshotPusher` den Wetter-Snapshot für die Ziel-`VirtualTime` an alle angemeldeten Empfänger und sendet anschließend sein ACK. PV und Wind warten auf den Snapshot für diese Zielzeit, berechnen ihren Zustand (PV: Einstrahlung & Leistung, Wind: Windgeschwindigkeit als Basis plus Rauschen) und senden erst danach ihr Master-ACK.
 - **Offline-Fallback:** Sollte der Wetter-Push ausbleiben (z. B. Timeout nach 3s), nutzen PV und Wind ihr lokales Fallback-Modell (`WeatherEngine` bzw. Sinus-Windkurve) weiter.
 
+### 2.4 LB05-Anforderungen: Upstream-Telemetrie & Standalone Persistence Worker
+- **Upstream-Qualität & Sequenznummer (Teil 1):**
+  - `DeviceTelemetryMessage` überträgt pro Gerät eine monoton steigende 64-Bit-`SequenceNumber` und den kanonischen `QualityStatus` (`GOOD`, `BOOTING`, `ERR`, `P`, `T_UNCERT`, `W_UNCERT` sowie alle dokumentierten Kombinationen bis `ERR_P_T_W_UNCERT`, definiert in `TeamShared/TelemetryQualityStatus.cs`).
+  - Die LB02-Holding-Register `1–12` bleiben unberührt; Register `30–34` bilden den additiven LB05-Metadatenblock (`SequenceNumber_Word0..3`, `QualityFlags` mit `MetadataPresent`-Bit).
+  - **Single-Telemetry-Source-Regel:** Über `SIMULATION_DIRECT_RABBITMQ_TELEMETRY=false` (Standard) publizieren Feldgeräte nicht parallel direkt an RabbitMQ. Das `ModbusRabbitMqGateway` fungiert als einzige Telemetriequelle und dedupliziert über `TelemetryPublishDeduplicator` identische `(DeviceId, VirtualTime, QualityStatus)`-Polls.
+- **Standalone Persistence Worker (Teil 2):**
+  - `TelemetryPersistenceWorker` nutzt `Microsoft.Extensions.Hosting` (`Host.CreateApplicationBuilder`), registriert `InfluxDbOptions` und `IInfluxDbPersistence` (`InfluxDbPersistenceService`) im DI-Container und injiziert sie in den `BackgroundService` `TelemetryPersistenceService`.
+  - **`run_id`-Konfiguration:** CLI `--run-id <value>` / `--run-id=<value>`, Fallback auf Environment-Variable `SIMULATION_RUN_ID`, sonst UTC-Zeitstempel `run-yyyyMMdd-HHmmssZ`.
+  - **Dedizierter RabbitMQ-Consumer (Option B):** Eigener Consumer auf der durablen Queue `q.sim.telemetry.influxdb` (Exchange `sim.exchange`, Topic `sim.telemetry.#`, `x-max-length: 50`, `x-overflow: "drop-head"`, `BasicQos(0, 1, false)`, `autoAck: false`), sodass `RabbitMqViewer` und `WebDashboard` unabhängig auf ihren eigenen Queues weiterempfangen.
+  - **Fehlerbehandlung & Graceful Shutdown:** `BasicAck` erst nach erfolgreichem `WriteTelemetryAsync`; ungültiges JSON oder Validierungsfehler (`InvalidTelemetryException`/`ArgumentException`) werden mit `BasicNack(requeue: false)` verworfen; DB-Schreibfehler nach internen Retries führen zu `BasicNack(requeue: true)` + 3 s Cooldown. Bei `Ctrl+C`/`SIGTERM` werden Consumer sauber abgemeldet, laufende Nachrichten innerhalb des Drain-Timeouts abgeschlossen und Channel/Connection geordnet geschlossen.
+
 ---
 
 ## 3. Handover- & Fortsetzungsstrategie
@@ -146,7 +161,7 @@ Das Gesamtsystem bildet ein verteiltes Digital-Twin-System zur Energiesimulation
   - ASP.NET Core .NET 10 Web-Applikation mit SignalR Live-Hub (`/hubs/dashboard`), RabbitMQ-Telemetrie-Deduplizierung, Remote-Steuerung aller Feldgeräte sowie des `Simulations-Master` (`MasterRabbitMqBridge` via `sim.master.status` & `sim.commands.master.#`).
   - Direkte Docker-Engine-Integration über `/var/run/docker.sock` (`DockerContainerService`) zur Verwaltung von Core-Containern (`Start`, `Stop`, `Restart`, `Logs`, Selbstschutz für `web-dashboard`) und On-Demand-Tool-Containern (`POST /api/tools/{service}/activate` & `/deactivate`, inklusive automatischer Container-Erstellung aus lokal gebauten Tool-Images).
   - Interaktive Browser-Konsole (`DockerTerminalService` + lokal gebündeltes `xterm.js` & `addon-fit` unter `wwwroot/vendor/xterm/` — 100% offline im Docker-Image): WebSocket-Bridge (`/ws/containers/{idOrName}/terminal?mode=attach|exec`) für Tools- und Core-Container mit **App Console (`attach`)** (PTY-Resize + Non-TTY-Demultiplexing) und **Shell (`exec` `/bin/sh`)**.
-- **Tests & Build:** Vollständiger Solution-Build (`dotNET_Programmierung_2026_Aufgabe_02.slnx`, 20 Projekte) baut mit 0 Fehlern. Alle 7 Test-Suites bestehen vollständig (157/157 Tests: `TeamRabbitMQShared.Tests` 16/16, `Dual-Port-Charger.Tests` 27/27, `Battery.Tests` 34/34, `WindTurbine_Simulator.Tests` 35/35, `Simulations-Master.Tests` 29/29, `WeatherSimulator.IntegrationTests` 8/8, `WebDashboard.Tests` 8/8).
+- **Tests & Build:** Vollständiger Solution-Build (`dotNET_Programmierung_2026_Aufgabe_02.slnx`, 24 Projekte) baut mit 0 Fehlern. Alle 9 Test-Suites bestehen vollständig (189/189 Tests: `TelemetryPersistenceWorker.Tests` 15/15, `TeamRabbitMQShared.Tests` 23/23, `TeamInfluxDbShared.Tests` 10/10, `Dual-Port-Charger.Tests` 27/27, `Battery.Tests` 34/34, `WindTurbine_Simulator.Tests` 35/35, `Simulations-Master.Tests` 29/29, `WeatherSimulator.IntegrationTests` 8/8, `WebDashboard.Tests` 8/8).
 
 ### 3.2 Wartung & Ausblick
 - Simulatoren und Gateway sind betriebsbereit und können nun mit der geordneten Startreihenfolge ausgeführt werden.

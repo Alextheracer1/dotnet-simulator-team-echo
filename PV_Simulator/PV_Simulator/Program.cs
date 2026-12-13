@@ -67,7 +67,8 @@ try
     }
 
     var rabbitConfig = RabbitMqConfiguration.CreateDefault();
-    await using var rabbitPublisher = new RabbitMqPublisher(rabbitConfig);
+    var directTelemetryEnabled = SimulationEnvironmentConfig.IsDirectRabbitMqTelemetryEnabled();
+    await using var rabbitPublisher = directTelemetryEnabled ? new RabbitMqPublisher(rabbitConfig) : null;
     await using var rabbitConsumer = new RabbitMqConsumer(rabbitConfig);
     AnsiConsole.MarkupLine($"[grey62][[RabbitMQ]][/] Initialisiere Broker-Anbindung auf [bold cyan]{rabbitConfig.HostName}:{rabbitConfig.Port}[/]...");
 

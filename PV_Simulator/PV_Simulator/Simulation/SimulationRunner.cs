@@ -7,6 +7,7 @@ using PV_Simulator.Modbus;
 using TeamRabbitMQShared.Consumer;
 using TeamRabbitMQShared.Models;
 using TeamRabbitMQShared.Publisher;
+using TeamShared;
 using TeamShared.Simulation;
 using TeamShared.Weather;
 
@@ -18,6 +19,10 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
     private bool _quitRequested;
     private string? _noticeMessage;
     private DateTime _noticeExpiresAtUtc;
+    private long _telemetrySequence;
+    private TelemetryQualityFlags _lastPublishedQualityFlags;
+    private bool _lastWeatherUncertain;
+    private bool _lastIsFaulted;
 
     private string? CurrentNotice => DateTime.UtcNow <= _noticeExpiresAtUtc ? _noticeMessage : null;
 
@@ -75,6 +80,25 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
         using var fallbackTimer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         var fallbackTick = fallbackTimer.WaitForNextTickAsync(cancellationToken).AsTask();
 
+        void SyncQualityMetadataIfChanged()
+        {
+            if (modbusService is null)
+                return;
+
+            var currentFlags = TelemetryQualityStatus.BuildFlags(
+                hasError: _lastIsFaulted,
+                isPaused: !isRunning,
+                isTimeUncertain: !masterClient.IsConnected,
+                isWeatherUncertain: _lastWeatherUncertain);
+
+            if (currentFlags != _lastPublishedQualityFlags)
+            {
+                var sequenceNumber = Interlocked.Increment(ref _telemetrySequence);
+                _lastPublishedQualityFlags = currentFlags;
+                modbusService.UpdateQualityMetadata(sequenceNumber, currentFlags);
+            }
+        }
+
         async Task AdvanceAndLogAsync(DateTimeOffset targetTime, TimeSpan timeStep, WeatherSnapshotDto? externalWeather = null)
         {
             currentVirtualTime = targetTime;
@@ -96,11 +120,22 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
             }
 
             var snapshot = engine.AdvanceTo(targetTime, timeStep, externalWeather);
-            modbusService?.Update(snapshot);
+            var isWeatherUncertain = externalWeather is null || Math.Abs((externalWeather.Timestamp - targetTime).TotalSeconds) > 1.5;
+            var isFaulted = snapshot.ManualFaultActive || snapshot.InverterStatus == InverterStatus.Faulted;
+            var qualityFlags = TelemetryQualityStatus.BuildFlags(
+                hasError: isFaulted,
+                isPaused: !isRunning,
+                isTimeUncertain: !masterClient.IsConnected,
+                isWeatherUncertain: isWeatherUncertain);
+            var sequenceNumber = Interlocked.Increment(ref _telemetrySequence);
+            _lastWeatherUncertain = isWeatherUncertain;
+            _lastIsFaulted = isFaulted;
+            _lastPublishedQualityFlags = qualityFlags;
+
+            modbusService?.Update(snapshot, sequenceNumber, qualityFlags);
 
             if (rabbitPublisher != null)
             {
-                var isFaulted = snapshot.ManualFaultActive || snapshot.InverterStatus == InverterStatus.Faulted;
                 var telemetry = new DeviceTelemetryMessage
                 {
                     DeviceId = array.DeviceId,
@@ -113,7 +148,9 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
                     CumulativeEnergyKwh = snapshot.DailyEnergyKilowattHours,
                     IsOn = snapshot.InverterStatus != InverterStatus.Off,
                     ModbusPort = modbusService?.Port ?? 1504,
-                    ModbusUnitId = modbusService?.UnitId ?? 1
+                    ModbusUnitId = modbusService?.UnitId ?? 1,
+                    SequenceNumber = sequenceNumber,
+                    QualityStatus = TelemetryQualityStatus.Format(qualityFlags)
                 };
                 telemetry.SetMetric("Irradiance", snapshot.IrradianceWattsPerSquareMeter);
                 telemetry.SetMetric("Temperature", snapshot.Weather.AmbientTemperatureCelsius);
@@ -138,7 +175,7 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
                 totalSteps,
                 GetSelectedWeatherControlName(),
                 timeStep,
-                rabbitPublisher?.IsConnected ?? false,
+                rabbitPublisher?.IsConnected ?? rabbitConsumer?.IsConnected ?? false,
                 rabbitPublisher?.PublishedCount ?? 0,
                 masterClient.IsConnected,
                 externalWeather is not null,
@@ -174,6 +211,7 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
                     isRunning = environment.IsRunning;
                     elapsed = Max(TimeSpan.Zero, currentVirtualTime - startVirtualTime);
                 }
+                SyncQualityMetadataIfChanged();
                 messageTask = masterClient.WaitForNextMessageAsync(cancellationToken);
                 continue;
             }
@@ -187,6 +225,7 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
 
                 if (message is null)
                 {
+                    SyncQualityMetadataIfChanged();
                     if (connectionTask is null)
                         connectionTask = masterClient.ConnectWithRetryAsync(cancellationToken);
                 }
@@ -196,6 +235,7 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
                     masterTimeStep = message.TimeStep > TimeSpan.Zero ? message.TimeStep : masterTimeStep;
                     isRunning = message.IsRunning;
                     elapsed = Max(TimeSpan.Zero, currentVirtualTime - startVirtualTime);
+                    SyncQualityMetadataIfChanged();
                     messageTask = masterClient.WaitForNextMessageAsync(cancellationToken);
                 }
                 else if (message.Type == SimulationMessageTypes.TimeStep)
@@ -227,6 +267,7 @@ public sealed class SimulationRunner(ConsoleStatusRenderer renderer)
                         if (Console.IsOutputRedirected || Console.IsErrorRedirected)
                             Console.Error.WriteLine($"[Simulation Master] ACK fehlgeschlagen: {exception.Message}");
                         SetNotice("Verbindung zum Simulations-Master unterbrochen — versuche Reconnect...");
+                        SyncQualityMetadataIfChanged();
                         if (connectionTask is null)
                             connectionTask = masterClient.ConnectWithRetryAsync(cancellationToken);
                     }

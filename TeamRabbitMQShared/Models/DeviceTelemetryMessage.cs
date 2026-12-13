@@ -56,9 +56,16 @@ public class DeviceTelemetryMessage
     [JsonPropertyName("modbusUnitId")]
     public byte ModbusUnitId { get; set; } = 1;
 
+    /// <summary>
+    /// Monotonically increasing per-device sequence counter (LB05 telemetry contract).
+    /// </summary>
     [JsonPropertyName("sequenceNumber")]
     public long SequenceNumber { get; set; }
 
+    /// <summary>
+    /// Canonical LB05 quality and uncertainty status (e.g., <c>GOOD</c>, <c>P</c>, <c>T_UNCERT</c>,
+    /// <c>W_UNCERT</c>, <c>ERR</c>, <c>P_T_W_UNCERT</c>, <c>ERR_W_UNCERT</c>).
+    /// </summary>
     [JsonPropertyName("qualityStatus")]
     public string QualityStatus { get; set; } = string.Empty;
 

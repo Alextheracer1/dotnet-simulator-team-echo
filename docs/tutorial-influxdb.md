@@ -89,6 +89,24 @@ Die Bibliothek [`TeamInfluxDbShared`](../TeamInfluxDbShared/TeamInfluxDbShared.c
   - Führt bei transienten Transportfehlern bis zu `MaxWriteRetries` (`2`) schnelle Wiederholungen mit `RetryBackoffMs` (`100 ms`) durch.
   - **Kein unbegrenztes In-Memory-Buffering und kein Verschlucken von Fehlern:** Bleibt InfluxDB nicht erreichbar, wird die Exception nach den begrenzten Retries an den Persistence Worker propagiert, damit dieser die RabbitMQ-Nachricht **nicht** per Ack bestätigt.
 
+### 3b. Upstream-Telemetrie (LB05 Teil 1)
+- **`SequenceNumber` & `QualityStatus`:** `DeviceTelemetryMessage` trägt pro Gerät eine monoton steigende 64-Bit-`SequenceNumber` (`long`) sowie den kanonischen `QualityStatus` (`GOOD`, `BOOTING`, `ERR`, `P`, `T_UNCERT`, `W_UNCERT` sowie alle Kombinationen bis `ERR_P_T_W_UNCERT`, implementiert in [`TeamShared/TelemetryQualityStatus.cs`](../TeamShared/TelemetryQualityStatus.cs)).
+- **LB02-kompatible Modbus-Übertragung:** Die LB02-Holding-Register `1–12` bleiben unverändert. Alle 4 Feldgeräte (`Dual-Port-Charger`, `Battery`, `PV_Simulator`, `WindTurbine_Simulator`) schreiben `SequenceNumber` (Register `30–33`) und `QualityFlags` (Register `34`, inkl. `MetadataPresent`-Bit 14) über `FieldDeviceModbusServer.UpdateTelemetryMetadataRegisters`; `ModbusTelemetryMapper.FromRegisters` dekodiert diese Metadaten im Gateway.
+- **Single-Telemetry-Source-Regel:** Über `SIMULATION_DIRECT_RABBITMQ_TELEMETRY=false` (Standard) publiziert ausschließlich das `ModbusRabbitMqGateway` Telemetrie auf `sim.exchange`. Der `TelemetryPublishDeduplicator` verhindert doppelte Publishes für identisches `(DeviceId, VirtualTime, QualityStatus)` und stellt strikt monotone `SequenceNumber`-Werte sicher.
+
+### 3c. Standalone Persistence Worker (`TelemetryPersistenceWorker`, LB05 Teil 2)
+- **Hosting & DI:** Eigenständige .NET 10 Konsolenanwendung ([`TelemetryPersistenceWorker`](../TelemetryPersistenceWorker/TelemetryPersistenceWorker.csproj)) mit `Host.CreateApplicationBuilder`, DI-Registrierung von `InfluxDbOptions` und `IInfluxDbPersistence` (`InfluxDbPersistenceService`) sowie Konstruktor-Injektion in den `BackgroundService` `TelemetryPersistenceService`.
+- **Broker- & Queue-Konfiguration (Option B):** Unabhängig vom `RabbitMqConsumer` (und ohne Beeinflussung von `RabbitMqViewer` / `WebDashboard`) deklariert der Worker die durable Queue `q.sim.telemetry.influxdb` auf `sim.exchange` (`sim.telemetry.#`) mit:
+  - `x-max-length`: `50`
+  - `x-overflow`: `"drop-head"`
+  - `BasicQos(prefetchSize: 0, prefetchCount: 1, global: false)` und `autoAck: false`
+- **`run_id`-Auflösung beim Start:** Priorität `--run-id <value>` / `--run-id=<value>` (CLI) → `SIMULATION_RUN_ID` (Environment) → UTC-Zeitstempel-Fallback (`run-yyyyMMdd-HHmmssZ`).
+- **Fehlerbehandlung (Ack/Nack):**
+  - Erfolgreicher `WriteTelemetryAsync` → `BasicAck` erst nach Abschluss.
+  - Ungültiges JSON oder Validierungsfehler (`InvalidTelemetryException`, `ArgumentException`) → strukturiertes Error-Log + `BasicNack(..., requeue: false)` (kein Crash, keine Endlosschleife).
+  - InfluxDB-Schreibfehler nach internen Retries → Warnung + `BasicNack(..., requeue: true)` + **3 Sekunden Cooldown**, bevor die nächste Nachricht verarbeitet wird.
+- **Kontrolliertes Beenden (Graceful Shutdown):** Bei `Ctrl+C` oder `SIGTERM` wird der RabbitMQ-Consumer abgemeldet (`BasicCancelAsync`), eine laufende Persistierung bis zu 5 s (`InFlightDrainTimeout`) sauber abgeschlossen, danach werden Channel und Connection ordentlich geschlossen.
+
 ---
 
 ## 4. Empfohlene Startreihenfolge (mit Persistence Worker)
@@ -97,7 +115,13 @@ Die Bibliothek [`TeamInfluxDbShared`](../TeamInfluxDbShared/TeamInfluxDbShared.c
 2. **Taktgeber:** `Simulations-Master` (Port `1510`)
 3. **Wetterdienst:** `WeatherSimulator` (Port `5005`)
 4. **Feldgeräte:** `Dual-Port-Charger` (`1502`), `Battery` (`1503`), `PV_Simulator` (`1504`), `WindTurbine_Simulator` (`1505`)
-5. **Bridge & Persistenz:** `ModbusRabbitMqGateway`, Persistence Worker (mit `--run-id <run_id>`), optional `RabbitMqViewer`
+5. **Bridge, Viewer & Persistence Worker:**
+   - `ModbusRabbitMqGateway`
+   - `RabbitMqViewer` (optional, eigene ephemere Queue)
+   - `dotnet run --project TelemetryPersistenceWorker/TelemetryPersistenceWorker.csproj -- --run-id lb05-e2e-proof`
+6. **Simulation starten:** Taste `S` im `Simulations-Master`.
+
+Eine vollständige Schritt-für-Schritt-Anleitung inklusive Live-Nachweisabfragen, Container-Neustart-Test und Fehlerfall-Tests (InfluxDB-Stopp & korruptes JSON) finden Sie in [`docs/lb05-e2e-verification.md`](lb05-e2e-verification.md).
 
 ---
 

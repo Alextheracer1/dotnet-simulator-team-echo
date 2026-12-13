@@ -44,9 +44,46 @@ public static class ModbusTelemetryMapper
         
         int vtLow = GetReg(CommonRegisterMap.VirtualTime_Low) & 0xFFFF;
         int vtHigh = GetReg(CommonRegisterMap.VirtualTime_High) & 0xFFFF;
-        long virtualTime = (long)((vtHigh << 16) | vtLow);
+        long virtualTime = (uint)((vtHigh << 16) | vtLow);
 
         short onOff = GetReg(CommonRegisterMap.OnOffState);
+
+        bool hasTelemetryMetadata = holdingRegisters.Length > CommonRegisterMap.QualityFlags &&
+            ((ushort)(GetReg(CommonRegisterMap.QualityFlags) & 0xFFFF) & (ushort)TelemetryQualityFlags.MetadataPresent) != 0;
+
+        long sequenceNumber = 0;
+        string qualityStatus;
+        if (hasTelemetryMetadata)
+        {
+            ulong seqBits = 0;
+            for (var index = 0; index < 4; index++)
+            {
+                var word = (ulong)(ushort)(GetReg(CommonRegisterMap.SequenceNumber_Word0 + index) & 0xFFFF);
+                seqBits |= word << (index * 16);
+            }
+
+            sequenceNumber = unchecked((long)seqBits);
+
+            var rawFlags = (TelemetryQualityFlags)(ushort)(GetReg(CommonRegisterMap.QualityFlags) & 0xFFFF);
+            if (opState == 3 || errCode > 0)
+            {
+                rawFlags |= TelemetryQualityFlags.Error;
+            }
+            else if (opState == 1)
+            {
+                rawFlags |= TelemetryQualityFlags.Booting;
+            }
+
+            qualityStatus = TelemetryQualityStatus.Format(rawFlags);
+        }
+        else
+        {
+            qualityStatus = opState == 3 || errCode > 0
+                ? TelemetryQualityStatus.Error
+                : opState == 1
+                    ? TelemetryQualityStatus.Booting
+                    : TelemetryQualityStatus.Good;
+        }
 
         var msg = new DeviceTelemetryMessage
         {
@@ -60,7 +97,9 @@ public static class ModbusTelemetryMapper
             CumulativeEnergyKwh = cumulativeEnergy,
             IsOn = onOff == 1,
             ModbusPort = modbusPort,
-            ModbusUnitId = modbusUnitId
+            ModbusUnitId = modbusUnitId,
+            SequenceNumber = sequenceNumber,
+            QualityStatus = qualityStatus
         };
 
         // Device specific extraction
@@ -73,6 +112,14 @@ public static class ModbusTelemetryMapper
                 msg.SetMetric("SOC1", soc1);
                 msg.SetMetric("SOC2", soc2);
             }
+
+            if (hasTelemetryMetadata && holdingRegisters.Length > CommonRegisterMap.ChargerPort2Power_Low)
+            {
+                float port1Power = GetFloat(CommonRegisterMap.ChargerPort1Power_High, CommonRegisterMap.ChargerPort1Power_Low);
+                float port2Power = GetFloat(CommonRegisterMap.ChargerPort2Power_High, CommonRegisterMap.ChargerPort2Power_Low);
+                msg.SetMetric("Port1Power", port1Power);
+                msg.SetMetric("Port2Power", port2Power);
+            }
         }
         else if (deviceType.Equals("battery", StringComparison.OrdinalIgnoreCase))
         {
@@ -84,6 +131,16 @@ public static class ModbusTelemetryMapper
                 msg.SetMetric("BatterySOC", soc);
                 msg.SetMetric("BatteryVoltage", volt);
                 msg.SetMetric("BatteryCurrent", curr);
+            }
+
+            if (hasTelemetryMetadata && holdingRegisters.Length > CommonRegisterMap.BatteryOutflowKW_Low)
+            {
+                float pluggedDevices = GetFloat(CommonRegisterMap.BatteryPluggedDevices_High, CommonRegisterMap.BatteryPluggedDevices_Low);
+                float inflowKw = GetFloat(CommonRegisterMap.BatteryInflowKW_High, CommonRegisterMap.BatteryInflowKW_Low);
+                float outflowKw = GetFloat(CommonRegisterMap.BatteryOutflowKW_High, CommonRegisterMap.BatteryOutflowKW_Low);
+                msg.SetMetric("BatteryPluggedDevices", pluggedDevices);
+                msg.SetMetric("BatteryInflowKW", inflowKw);
+                msg.SetMetric("BatteryOutflowKW", outflowKw);
             }
         }
         else if (deviceType.Equals("pv", StringComparison.OrdinalIgnoreCase))

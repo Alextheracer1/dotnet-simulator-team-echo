@@ -30,3 +30,21 @@ WHERE "run_id" = 'run-2026-01'
   AND "device_id" = 'charger-1'
   AND time >= '2025-07-15T00:00:00Z'
   AND time <= '2025-07-16T00:00:00Z';
+
+-- 4. LB05 E2E Proof (a): Count persisted points across all 4 device types for run_id = 'lb05-e2e-proof'
+SELECT COUNT("active_power_w") AS "point_count", LAST("active_power_w") AS "last_power_w", LAST("quality_status") AS "last_quality"
+FROM "sensordata"."autogen"."device_telemetry"
+WHERE "run_id" = 'lb05-e2e-proof'
+  AND time >= '2020-01-01T00:00:00Z'
+  AND time <= '2030-01-01T00:00:00Z'
+GROUP BY "device_type", "device_id";
+
+-- 5. LB05 E2E Proof (b)/(c): Trace specific telemetry messages including sequence_number & quality_status
+SELECT "sequence_number", "quality_status", "active_power_w", "cumulative_energy_kwh", "is_on", "irradiance_wm2", "module_temp_c", "cloud_cover_pct"
+FROM "sensordata"."autogen"."device_telemetry"
+WHERE "run_id" = 'lb05-e2e-proof'
+  AND "device_id" = 'pv-1'
+  AND time >= '2020-01-01T00:00:00Z'
+  AND time <= '2030-01-01T00:00:00Z'
+ORDER BY time DESC
+LIMIT 10;

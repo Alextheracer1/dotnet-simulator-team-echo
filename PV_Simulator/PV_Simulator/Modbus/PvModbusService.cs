@@ -45,7 +45,10 @@ public sealed class PvModbusService : IDisposable
         return setpoint <= 0 ? float.MaxValue : setpoint;
     }
 
-    public void Update(SimulationSnapshot snapshot)
+    public void Update(
+        SimulationSnapshot snapshot,
+        long sequenceNumber = 0,
+        TelemetryQualityFlags qualityFlags = TelemetryQualityFlags.MetadataPresent)
     {
         if (_server.CheckAndClearErrorReset())
         {
@@ -69,7 +72,7 @@ public sealed class PvModbusService : IDisposable
             _errorCode = 0;
         }
 
-        var virtualTimeSeconds = (int)snapshot.SimulatedAt.ToUnixTimeSeconds();
+        var virtualTimeSeconds = unchecked((int)snapshot.SimulatedAt.ToUnixTimeSeconds());
         var powerWatts = (float)(snapshot.PowerKilowatts * 1000.0);
         var energyKwh = (float)snapshot.DailyEnergyKilowattHours;
         short onOff = snapshot.InverterStatus != InverterStatus.Off ? (short)1 : (short)0;
@@ -82,16 +85,26 @@ public sealed class PvModbusService : IDisposable
             virtualTime: virtualTimeSeconds,
             onOffState: onOff);
 
-        WriteFloatRegister(PvRegisterMap.Irradiance_High, (float)snapshot.IrradianceWattsPerSquareMeter);
-        WriteFloatRegister(PvRegisterMap.Temperature_High, (float)snapshot.Weather.AmbientTemperatureCelsius);
-        WriteFloatRegister(PvRegisterMap.CloudCover_High, (float)(snapshot.Weather.CloudCoverFraction * 100.0));
+        _server.UpdateFloatRegisters(PvRegisterMap.Irradiance_High, (float)snapshot.IrradianceWattsPerSquareMeter);
+        _server.UpdateFloatRegisters(PvRegisterMap.Temperature_High, (float)snapshot.Weather.AmbientTemperatureCelsius);
+        _server.UpdateFloatRegisters(PvRegisterMap.CloudCover_High, (float)(snapshot.Weather.CloudCoverFraction * 100.0));
+
+        var effectiveFlags = qualityFlags | TelemetryQualityFlags.MetadataPresent;
+        if (_operatingState == 3 || _errorCode > 0)
+        {
+            effectiveFlags |= TelemetryQualityFlags.Error;
+        }
+        else
+        {
+            effectiveFlags &= ~TelemetryQualityFlags.Error;
+        }
+
+        _server.UpdateTelemetryMetadataRegisters(sequenceNumber, effectiveFlags);
     }
 
-    private void WriteFloatRegister(int startRegister, float value)
+    public void UpdateQualityMetadata(long sequenceNumber, TelemetryQualityFlags qualityFlags)
     {
-        var regs = ModbusClient.ConvertFloatToRegisters(value);
-        _server.HoldingRegisters[startRegister] = (short)regs[0];
-        _server.HoldingRegisters[startRegister + 1] = (short)regs[1];
+        _server.UpdateTelemetryMetadataRegisters(sequenceNumber, qualityFlags);
     }
 
     public void Dispose()

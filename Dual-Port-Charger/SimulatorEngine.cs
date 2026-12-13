@@ -30,6 +30,10 @@ namespace Dual_Port_Charger
         private readonly FieldDeviceModbusServer _modbusServer;
         private readonly IRabbitMqPublisher _rabbitPublisher;
         private readonly IRabbitMqConsumer _rabbitConsumer;
+        private readonly bool _directRabbitMqTelemetryEnabled;
+        private long _telemetrySequence;
+        private long _lastMetadataVirtualTime;
+        private TelemetryQualityFlags _lastMetadataFlags;
 
         public bool AutoMode { get; private set; } = true;
         public DateTime SimulatedTime { get; private set; }
@@ -37,7 +41,7 @@ namespace Dual_Port_Charger
         public bool IsPaused { get; private set; }
         public int DelayMs { get; private set; } = 1000;
 
-        public bool RabbitMqConnected => _rabbitPublisher.IsConnected;
+        public bool RabbitMqConnected => _directRabbitMqTelemetryEnabled ? _rabbitPublisher.IsConnected : _rabbitConsumer.IsConnected;
         public long RabbitMqPublishedCount => _rabbitPublisher.PublishedCount;
         public string MasterSyncStatus { get; private set; }
         public string? NoticeMessage => DateTime.UtcNow <= _noticeExpiresAtUtc ? _noticeMessage : null;
@@ -49,13 +53,16 @@ namespace Dual_Port_Charger
             TimeSpan timeStep,
             string? logFilePath,
             SimulationMasterClient? simulationMasterClient = null,
-            int modbusPort = 1502)
+            int modbusPort = 1502,
+            bool? directRabbitMqTelemetryEnabled = null)
         {
             _device = device;
             _timeStep = timeStep;
             TickDuration = timeStep;
             _logFilePath = string.IsNullOrWhiteSpace(logFilePath) ? null : logFilePath;
             _simulationMasterClient = simulationMasterClient;
+            _directRabbitMqTelemetryEnabled = directRabbitMqTelemetryEnabled
+                ?? SimulationEnvironmentConfig.IsDirectRabbitMqTelemetryEnabled();
             MasterSyncStatus = simulationMasterClient is null ? "FALLBACK (NO MASTER)" : "CONNECTING";
             _modbusServer = new FieldDeviceModbusServer(modbusPort, 1);
             
@@ -83,6 +90,7 @@ namespace Dual_Port_Charger
         public async Task StartAsync(Action renderUi, CancellationToken cancellationToken = default)
         {
             _modbusServer.Start();
+            UpdateModbusRegisters();
             if (_modbusServer.UsedFallbackPort)
             {
                 SetNotice($"Modbus-Port {_modbusServer.RequestedPort} belegt (z. B. Docker) — verwende Fallback-Port {_modbusServer.BoundPort}.", seconds: 15);
@@ -126,6 +134,7 @@ namespace Dual_Port_Charger
                         connectionTask = null;
                         masterConnected = true;
                         MasterSyncStatus = "CONNECTED";
+                        UpdateModbusRegisters();
                         renderUi();
                         _simulationMasterClient!.UpdateStationTime(SimulatedTime);
                         await _simulationMasterClient.SendStateAsync(CreateChargerState(), cancellationToken).ConfigureAwait(false);
@@ -142,6 +151,7 @@ namespace Dual_Port_Charger
                             masterConnected = false;
                             MasterSyncStatus = "DISCONNECTED - LOCAL FALLBACK";
                             ResetMasterClockState();
+                            UpdateModbusRegisters();
                             renderUi();
                             fallbackAccumulator = TimeSpan.Zero;
                             lastClockTimestamp = Stopwatch.GetTimestamp();
@@ -162,12 +172,9 @@ namespace Dual_Port_Charger
                                     SimulatedTime = message.VirtualTime;
                                     _simulationMasterClient!.UpdateStationTime(SimulatedTime);
                                     _hasReceivedMasterEnvironment = true;
-                                    if (message.Type is SimulationMessageTypes.TimeReconciliation or SimulationMessageTypes.TimeStepReconciliation)
-                                    {
-                                        UpdateModbusRegisters();
-                                    }
                                 }
 
+                                UpdateModbusRegisters();
                                 renderUi();
                             }
                             else if (message.Type == SimulationMessageTypes.TimeStep)
@@ -188,7 +195,10 @@ namespace Dual_Port_Charger
                                 SimulatedTime = targetTime;
                                 _simulationMasterClient!.UpdateStationTime(targetTime);
                                 if (!advanced)
+                                {
+                                    UpdateModbusRegisters();
                                     renderUi();
+                                }
 
                                 try
                                 {
@@ -203,6 +213,7 @@ namespace Dual_Port_Charger
                                     masterConnected = false;
                                     MasterSyncStatus = "DISCONNECTED - LOCAL FALLBACK";
                                     ResetMasterClockState();
+                                    UpdateModbusRegisters();
                                     renderUi();
                                     fallbackAccumulator = TimeSpan.Zero;
                                     lastClockTimestamp = Stopwatch.GetTimestamp();
@@ -218,6 +229,7 @@ namespace Dual_Port_Charger
                                 masterConnected = false;
                                 MasterSyncStatus = "DISCONNECTED - LOCAL FALLBACK";
                                 ResetMasterClockState();
+                                UpdateModbusRegisters();
                                 renderUi();
                                 fallbackAccumulator = TimeSpan.Zero;
                                 lastClockTimestamp = Stopwatch.GetTimestamp();
@@ -243,7 +255,10 @@ namespace Dual_Port_Charger
                     }
 
                     if (_modbusServer.CheckAndClearErrorReset())
+                    {
                         _device.ResetFault();
+                        UpdateModbusRegisters();
+                    }
 
                     var setpoint = _modbusServer.ReadSetpoint();
                     if (setpoint > 0)
@@ -288,27 +303,44 @@ namespace Dual_Port_Charger
         private void AdvanceAndPublish(TimeSpan timeStep, Action renderUi, ChannelWriter<DeviceTelemetryMessage> telemetry)
         {
             UpdateSimulation(timeStep);
-            UpdateModbusRegisters();
+            UpdateModbusRegisters(forceIncrementSequence: true);
             QueueRabbitMqTelemetry(telemetry);
             LogData();
             renderUi();
         }
 
+        private TelemetryQualityFlags ComputeCurrentQualityFlags()
+        {
+            return TelemetryQualityStatus.BuildFlags(
+                hasError: _device.Fault,
+                isPaused: IsPaused,
+                isTimeUncertain: _simulationMasterClient?.IsConnected != true,
+                isWeatherUncertain: false);
+        }
+
         private void QueueRabbitMqTelemetry(ChannelWriter<DeviceTelemetryMessage> telemetryWriter)
         {
+            if (!_directRabbitMqTelemetryEnabled)
+                return;
+
+            var virtualTimeUnix = new DateTimeOffset(DateTime.SpecifyKind(SimulatedTime, DateTimeKind.Utc)).ToUnixTimeSeconds();
+            var qualityFlags = ComputeCurrentQualityFlags();
+
             var telemetry = new DeviceTelemetryMessage
             {
                 DeviceId = "charger-1",
                 DeviceType = "charger",
                 Timestamp = DateTime.UtcNow,
-                VirtualTime = ((DateTimeOffset)SimulatedTime).ToUnixTimeSeconds(),
+                VirtualTime = virtualTimeUnix,
                 OperatingState = (short)(_device.Fault ? 3 : 2),
                 ErrorCode = (short)(_device.Fault ? 1 : 0),
                 ActivePowerWatts = (double)_device.ActivePower,
                 CumulativeEnergyKwh = (double)(_device.Energy / 1000m),
                 IsOn = true,
                 ModbusPort = _modbusServer.BoundPort,
-                ModbusUnitId = _modbusServer.UnitId
+                ModbusUnitId = _modbusServer.UnitId,
+                SequenceNumber = Volatile.Read(ref _telemetrySequence),
+                QualityStatus = TelemetryQualityStatus.Format(qualityFlags)
             };
 
             telemetry.SetMetric("SOC1", (double)_device.ChargingPoints[0].SOC);
@@ -329,7 +361,7 @@ namespace Dual_Port_Charger
             {
                 while (!cancellationToken.IsCancellationRequested)
                 {
-                    if (!_rabbitPublisher.IsConnected)
+                    if (_directRabbitMqTelemetryEnabled && !_rabbitPublisher.IsConnected)
                         await TryStartRabbitComponentAsync(() => _rabbitPublisher.StartAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
 
                     if (!_rabbitConsumer.IsConnected)
@@ -342,7 +374,7 @@ namespace Dual_Port_Charger
                         subscriptionRegistered = true;
                     }
 
-                    if (_rabbitPublisher.IsConnected && telemetry.TryRead(out var message))
+                    if (_directRabbitMqTelemetryEnabled && _rabbitPublisher.IsConnected && telemetry.TryRead(out var message))
                     {
                         await _rabbitPublisher.PublishTelemetryAsync(message, cancellationToken: cancellationToken).ConfigureAwait(false);
                         continue;
@@ -385,10 +417,12 @@ namespace Dual_Port_Charger
             else if (cmd.CommandType.Equals("ResetFault", StringComparison.OrdinalIgnoreCase))
             {
                 _device.ResetFault();
+                UpdateModbusRegisters();
             }
             else if (cmd.CommandType.Equals("TriggerFault", StringComparison.OrdinalIgnoreCase))
             {
                 _device.TriggerFault();
+                UpdateModbusRegisters();
             }
             else if (cmd.CommandType.Equals("ToggleCar", StringComparison.OrdinalIgnoreCase))
             {
@@ -402,30 +436,40 @@ namespace Dual_Port_Charger
             await Task.CompletedTask;
         }
 
-        private void UpdateModbusRegisters()
+        private void UpdateModbusRegisters(bool forceIncrementSequence = false)
         {
             short opState = (short)(_device.Fault ? 3 : 2);
             short errCode = (short)(_device.Fault ? 1 : 0);
-            int virtualTime = (int)((DateTimeOffset)SimulatedTime).ToUnixTimeSeconds();
+            var virtualTimeLong = new DateTimeOffset(DateTime.SpecifyKind(SimulatedTime, DateTimeKind.Utc)).ToUnixTimeSeconds();
+            int virtualTime = unchecked((int)virtualTimeLong);
 
             _modbusServer.UpdateCommonRegisters(
-                opState, 
-                errCode, 
-                (float)_device.ActivePower, 
-                (float)_device.Energy, 
-                virtualTime, 
+                opState,
+                errCode,
+                (float)_device.ActivePower,
+                (float)_device.Energy,
+                virtualTime,
                 1
             );
 
-            // Gerätespezifische Register: SOC beider Ladepunkte
-            var regs = _modbusServer.HoldingRegisters;
-            int[] soc1 = ModbusClient.ConvertFloatToRegisters((float)_device.ChargingPoints[0].SOC);
-            int[] soc2 = ModbusClient.ConvertFloatToRegisters((float)_device.ChargingPoints[1].SOC);
+            // Gerätespezifische Register: SOC und Leistung beider Ladepunkte
+            _modbusServer.UpdateFloatRegisters(CommonRegisterMap.DeviceSpecificStart, (float)_device.ChargingPoints[0].SOC);
+            _modbusServer.UpdateFloatRegisters(CommonRegisterMap.DeviceSpecificStart + 2, (float)_device.ChargingPoints[1].SOC);
+            _modbusServer.UpdateFloatRegisters(CommonRegisterMap.ChargerPort1Power_High, (float)_device.ChargingPoints[0].ActivePower);
+            _modbusServer.UpdateFloatRegisters(CommonRegisterMap.ChargerPort2Power_High, (float)_device.ChargingPoints[1].ActivePower);
 
-            regs[CommonRegisterMap.DeviceSpecificStart] = (short)soc1[0];
-            regs[CommonRegisterMap.DeviceSpecificStart + 1] = (short)soc1[1];
-            regs[CommonRegisterMap.DeviceSpecificStart + 2] = (short)soc2[0];
-            regs[CommonRegisterMap.DeviceSpecificStart + 3] = (short)soc2[1];
+            var qualityFlags = ComputeCurrentQualityFlags();
+            if (forceIncrementSequence ||
+                _telemetrySequence == 0 ||
+                virtualTimeLong != _lastMetadataVirtualTime ||
+                qualityFlags != _lastMetadataFlags)
+            {
+                Interlocked.Increment(ref _telemetrySequence);
+                _lastMetadataVirtualTime = virtualTimeLong;
+                _lastMetadataFlags = qualityFlags;
+            }
+
+            _modbusServer.UpdateTelemetryMetadataRegisters(Volatile.Read(ref _telemetrySequence), qualityFlags);
         }
 
         private void UpdateSimulation(TimeSpan timeStep)
@@ -470,6 +514,7 @@ namespace Dual_Port_Charger
                     {
                         _locallyPaused = !_locallyPaused;
                         IsPaused = _locallyPaused;
+                        UpdateModbusRegisters();
                     }
                     break;
                 case ConsoleKey.A:
@@ -481,9 +526,11 @@ namespace Dual_Port_Charger
                     break;
                 case ConsoleKey.F:
                     _device.TriggerFault();
+                    UpdateModbusRegisters();
                     break;
                 case ConsoleKey.R:
                     _device.ResetFault();
+                    UpdateModbusRegisters();
                     break;
                 case ConsoleKey.UpArrow:
                     if (!AutoMode) _device.AdjustManualPower(5000); 

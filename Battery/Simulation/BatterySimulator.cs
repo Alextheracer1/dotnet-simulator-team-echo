@@ -5,6 +5,7 @@ using Battery.Battery;
 using Battery.ConsoleUi;
 using Battery.Persistence;
 using Battery.Simulation.Meters;
+using TeamShared;
 using TeamShared.Simulation;
 using TeamRabbitMQShared.Configuration;
 using TeamRabbitMQShared.Consumer;
@@ -54,12 +55,15 @@ public sealed class BatterySimulator
     private bool _masterControlsPause;
     private BatteryModbusSnapshot? _modbusSnapshot;
     private long _modbusSequence;
+    private long _lastSnapshotVirtualTimeUnix;
+    private TelemetryQualityFlags _lastSnapshotQualityFlags;
+    private readonly bool _directRabbitMqTelemetryEnabled = SimulationEnvironmentConfig.IsDirectRabbitMqTelemetryEnabled();
     private ChannelWriter<DeviceTelemetryMessage>? _rabbitTelemetryWriter;
 
     public IObservable<MeterReading> MeterUpdates => _meterUpdates;
     private int _activeModbusPort;
     public SimulationHistory History => _history;
-    public bool RabbitMqConnected => _rabbitPublisher.IsConnected;
+    public bool RabbitMqConnected => _directRabbitMqTelemetryEnabled ? _rabbitPublisher.IsConnected : _rabbitConsumer.IsConnected;
     public long RabbitMqPublishedCount => _rabbitPublisher.PublishedCount;
 
     public BatterySimulator(SimulationOptions options, SimulationMasterClient? simulationMasterClient = null)
@@ -130,9 +134,8 @@ public sealed class BatterySimulator
             if (logger is not null)
                 await logger.WriteAsync(simulatedTime, _battery, meterReadings, cancellationToken);
 
-            QueueRabbitTelemetry();
-
             PublishModbusSnapshot();
+            QueueRabbitTelemetry();
             await using var modbusService = new BatteryModbusService(
                 _options.ModbusPort,
                 _options.ModbusUnitId,
@@ -182,6 +185,7 @@ public sealed class BatterySimulator
                     connectionTask = null;
                     masterStatus = "CONNECTED";
                     _masterControlsPause = true;
+                    PublishModbusSnapshot();
                     await _simulationMasterClient!.SendStateAsync(CreateBatteryState(), cancellationToken).ConfigureAwait(false);
                     masterMessageTask = _simulationMasterClient.WaitForNextMessageAsync(cancellationToken);
                     continue;
@@ -196,6 +200,7 @@ public sealed class BatterySimulator
                     {
                         masterStatus = "DISCONNECTED - LOCAL FALLBACK";
                         _masterControlsPause = false;
+                        PublishModbusSnapshot();
                         lastFallbackTimestamp = Stopwatch.GetTimestamp();
                         fallbackElapsed = TimeSpan.Zero;
                         if (connectionTask is null && _simulationMasterClient is not null)
@@ -215,6 +220,7 @@ public sealed class BatterySimulator
                         {
                             masterStatus = "DISCONNECTED - LOCAL FALLBACK";
                             _masterControlsPause = false;
+                            PublishModbusSnapshot();
                             lastFallbackTimestamp = Stopwatch.GetTimestamp();
                             fallbackElapsed = TimeSpan.Zero;
                             if (connectionTask is null)
@@ -729,8 +735,8 @@ public sealed class BatterySimulator
         _history.RecordStateOfCharge(_currentSimulationTime, _battery.StateOfChargePercent);
         if (logger is not null)
             await logger.WriteAsync(_currentSimulationTime, _battery, meterReadings, cancellationToken);
+        PublishModbusSnapshot(forceIncrementSequence: true);
         QueueRabbitTelemetry();
-        PublishModbusSnapshot();
     }
 
     private Task QueueRabbitMqCommandAsync(DeviceCommandMessage command, ChannelWriter<string> commands)
@@ -759,27 +765,44 @@ public sealed class BatterySimulator
         return Task.CompletedTask;
     }
 
+    private TelemetryQualityFlags ComputeCurrentQualityFlags()
+    {
+        return TelemetryQualityStatus.BuildFlags(
+            hasError: _battery.State == BatteryState.Fault,
+            isPaused: _paused,
+            isTimeUncertain: _simulationMasterClient is null || !_simulationMasterClient.IsConnected,
+            isWeatherUncertain: false);
+    }
+
     private void QueueRabbitTelemetry()
     {
+        if (!_directRabbitMqTelemetryEnabled)
+            return;
+
         var writer = _rabbitTelemetryWriter;
         if (writer is null)
             return;
 
         const double batteryVoltage = 400;
         var isFaulted = _battery.State == BatteryState.Fault;
+        var virtualTimeUnix = new DateTimeOffset(DateTime.SpecifyKind(_currentSimulationTime, DateTimeKind.Utc)).ToUnixTimeSeconds();
+        var qualityFlags = ComputeCurrentQualityFlags();
+
         var telemetry = new DeviceTelemetryMessage
         {
             DeviceId = RabbitMqDeviceId,
             DeviceType = "battery",
             Timestamp = DateTime.UtcNow,
-            VirtualTime = ((DateTimeOffset)_currentSimulationTime).ToUnixTimeSeconds(),
+            VirtualTime = virtualTimeUnix,
             OperatingState = isFaulted ? (short)3 : _battery.CurrentPowerKW == 0 ? (short)0 : (short)2,
             ErrorCode = isFaulted ? (short)1 : (short)0,
             ActivePowerWatts = _battery.CurrentPowerKW * 1000d,
             CumulativeEnergyKwh = _battery.ChargedEnergyKWh + _battery.DischargedEnergyKWh,
             IsOn = true,
             ModbusPort = _activeModbusPort,
-            ModbusUnitId = _options.ModbusUnitId
+            ModbusUnitId = _options.ModbusUnitId,
+            SequenceNumber = Volatile.Read(ref _modbusSequence),
+            QualityStatus = TelemetryQualityStatus.Format(qualityFlags)
         };
 
         telemetry.SetMetric("BatterySOC", _battery.StateOfChargePercent);
@@ -808,7 +831,7 @@ public sealed class BatterySimulator
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                if (!publisherStarted || !_rabbitPublisher.IsConnected)
+                if (_directRabbitMqTelemetryEnabled && (!publisherStarted || !_rabbitPublisher.IsConnected))
                 {
                     publisherStarted = await TryStartRabbitComponentAsync(
                         () => _rabbitPublisher.StartAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
@@ -828,7 +851,7 @@ public sealed class BatterySimulator
                     }
                 }
 
-                if (_rabbitPublisher.IsConnected && telemetry.TryRead(out var message))
+                if (_directRabbitMqTelemetryEnabled && _rabbitPublisher.IsConnected && telemetry.TryRead(out var message))
                 {
                     await _rabbitPublisher.PublishTelemetryAsync(message, cancellationToken: cancellationToken).ConfigureAwait(false);
                     continue;
@@ -890,18 +913,35 @@ public sealed class BatterySimulator
         _notice = "Automatic error repaired";
     }
 
-    private void PublishModbusSnapshot()
+    private void PublishModbusSnapshot(bool forceIncrementSequence = false)
     {
+        var virtualTimeUnix = new DateTimeOffset(DateTime.SpecifyKind(_currentSimulationTime, DateTimeKind.Utc)).ToUnixTimeSeconds();
+        var qualityFlags = ComputeCurrentQualityFlags();
+
+        if (forceIncrementSequence ||
+            Volatile.Read(ref _modbusSequence) == 0 ||
+            virtualTimeUnix != _lastSnapshotVirtualTimeUnix ||
+            qualityFlags != _lastSnapshotQualityFlags)
+        {
+            Interlocked.Increment(ref _modbusSequence);
+            _lastSnapshotVirtualTimeUnix = virtualTimeUnix;
+            _lastSnapshotQualityFlags = qualityFlags;
+        }
+
         var snapshot = new BatteryModbusSnapshot(
             _currentSimulationTime,
-            Interlocked.Increment(ref _modbusSequence),
+            Volatile.Read(ref _modbusSequence),
             _battery.State,
             true,
             _battery.CurrentPowerKW,
             _battery.ChargedEnergyKWh + _battery.DischargedEnergyKWh,
             _battery.StateOfChargePercent,
             400d,
-            _mode == ControlMode.Manual ? _manualTargetPowerKW : GetTargetPower());
+            _mode == ControlMode.Manual ? _manualTargetPowerKW : GetTargetPower(),
+            qualityFlags,
+            _deviceLoads.Count,
+            GetInflowPowerKW(),
+            TotalDeviceDemandKW);
 
         Volatile.Write(ref _modbusSnapshot, snapshot);
     }

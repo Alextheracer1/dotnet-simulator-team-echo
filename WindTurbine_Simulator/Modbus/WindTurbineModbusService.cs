@@ -34,6 +34,8 @@ public sealed class WindTurbineModbusService : IDisposable
     public void Start() => _server.Start();
     public void Stop() => _server.Stop();
 
+    public bool CheckAndClearErrorReset() => _server.CheckAndClearErrorReset();
+
     public float ReadPowerLimitSetpoint()
     {
         // Liest den vom Diagnose-Client geschriebenen Leistungssollwert
@@ -41,7 +43,13 @@ public sealed class WindTurbineModbusService : IDisposable
         return setpoint <= 0 ? float.MaxValue : setpoint;
     }
 
-    public void Update(SimulationSnapshot snapshot, double rotorRpm, double pitchAngle)
+    public void Update(
+        SimulationSnapshot snapshot,
+        double rotorRpm,
+        double pitchAngle,
+        bool isFaulted = false,
+        long sequenceNumber = 0,
+        TelemetryQualityFlags qualityFlags = TelemetryQualityFlags.MetadataPresent)
     {
         if (_server.CheckAndClearErrorReset())
         {
@@ -49,8 +57,19 @@ public sealed class WindTurbineModbusService : IDisposable
             _operatingState = 2;
         }
 
+        if (isFaulted)
+        {
+            _operatingState = 3;
+            _errorCode = 1;
+        }
+        else
+        {
+            _operatingState = snapshot.ActivePowerKw > 0 || snapshot.WindSpeedMps >= 3.0 ? (short)2 : (short)0;
+            _errorCode = 0;
+        }
+
         // Virtuelle Zeit als Unix-Timestamp (Sekunden) für Int32
-        var virtualTimeSeconds = (int)snapshot.SimulatedAt.ToUnixTimeSeconds();
+        var virtualTimeSeconds = unchecked((int)snapshot.SimulatedAt.ToUnixTimeSeconds());
 
         // Gemeinsamen Registerkopf aktualisieren (Leistung in Watt)
         _server.UpdateCommonRegisters(
@@ -59,19 +78,29 @@ public sealed class WindTurbineModbusService : IDisposable
             activePower: (float)(snapshot.ActivePowerKw * 1000.0),
             cumulativeEnergy: (float)snapshot.CumulativeEnergyKwh,
             virtualTime: virtualTimeSeconds,
-            onOffState: 1);
+            onOffState: isFaulted ? (short)0 : (short)1);
 
         // Gerätespezifische Register aktualisieren
-        WriteFloatRegister(WindTurbineRegisterMap.WindSpeed_High, (float)snapshot.WindSpeedMps);
-        WriteFloatRegister(WindTurbineRegisterMap.RotorRpm_High, (float)rotorRpm);
-        WriteFloatRegister(WindTurbineRegisterMap.PitchAngle_High, (float)pitchAngle);
+        _server.UpdateFloatRegisters(WindTurbineRegisterMap.WindSpeed_High, (float)snapshot.WindSpeedMps);
+        _server.UpdateFloatRegisters(WindTurbineRegisterMap.RotorRpm_High, (float)rotorRpm);
+        _server.UpdateFloatRegisters(WindTurbineRegisterMap.PitchAngle_High, (float)pitchAngle);
+
+        var effectiveFlags = qualityFlags | TelemetryQualityFlags.MetadataPresent;
+        if (_operatingState == 3 || _errorCode > 0)
+        {
+            effectiveFlags |= TelemetryQualityFlags.Error;
+        }
+        else
+        {
+            effectiveFlags &= ~TelemetryQualityFlags.Error;
+        }
+
+        _server.UpdateTelemetryMetadataRegisters(sequenceNumber, effectiveFlags);
     }
 
-    private void WriteFloatRegister(int startRegister, float value)
+    public void UpdateQualityMetadata(long sequenceNumber, TelemetryQualityFlags qualityFlags)
     {
-        var regs = ModbusClient.ConvertFloatToRegisters(value);
-        _server.HoldingRegisters[startRegister] = (short)regs[0];
-        _server.HoldingRegisters[startRegister + 1] = (short)regs[1];
+        _server.UpdateTelemetryMetadataRegisters(sequenceNumber, qualityFlags);
     }
 
     public void Dispose()

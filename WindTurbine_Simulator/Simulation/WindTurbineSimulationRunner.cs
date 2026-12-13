@@ -4,6 +4,7 @@ using WindTurbine_Simulator.Modbus;
 using TeamRabbitMQShared.Consumer;
 using TeamRabbitMQShared.Models;
 using TeamRabbitMQShared.Publisher;
+using TeamShared;
 using TeamShared.Simulation;
 using TeamShared.Weather;
 
@@ -21,8 +22,11 @@ public sealed class WindTurbineSimulationRunner
     private bool _quitRequested;
     private string? _noticeMessage;
     private DateTime _noticeExpiresAtUtc;
+    private long _telemetrySequence;
+    private TelemetryQualityFlags _lastPublishedQualityFlags;
+    private bool _lastWeatherUncertain;
 
-    public bool RabbitMqConnected => _rabbitPublisher?.IsConnected ?? false;
+    public bool RabbitMqConnected => _rabbitPublisher?.IsConnected ?? _rabbitConsumer?.IsConnected ?? false;
     public long RabbitMqPublishedCount => _rabbitPublisher?.PublishedCount ?? 0;
     public TimeSpan CurrentMasterTimeStep { get; private set; }
     public bool WeatherPushActive { get; private set; }
@@ -93,11 +97,31 @@ public sealed class WindTurbineSimulationRunner
         using var fallbackTimer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         var fallbackTask = fallbackTimer.WaitForNextTickAsync(cancellationToken).AsTask();
 
+        void SyncQualityMetadataIfChanged()
+        {
+            var currentFlags = TelemetryQualityStatus.BuildFlags(
+                hasError: _isFaulted,
+                isPaused: !isRunning,
+                isTimeUncertain: !masterClient.IsConnected,
+                isWeatherUncertain: _lastWeatherUncertain);
+
+            if (currentFlags != _lastPublishedQualityFlags)
+            {
+                var sequenceNumber = Interlocked.Increment(ref _telemetrySequence);
+                _lastPublishedQualityFlags = currentFlags;
+                _modbusService.UpdateQualityMetadata(sequenceNumber, currentFlags);
+            }
+        }
+
         async Task<SimulationSnapshot> AdvanceAsync(DateTimeOffset targetTime, TimeSpan timeStep, WeatherSnapshotDto? weatherSnapshot = null)
         {
             step++;
             CurrentMasterTimeStep = timeStep;
             WeatherPushActive = weatherSnapshot is not null;
+            if (_modbusService.CheckAndClearErrorReset())
+            {
+                _isFaulted = false;
+            }
             var windSpeedMps = weatherSnapshot != null
                 ? CalculateWindSpeedFromSnapshot(weatherSnapshot)
                 : GenerateSimulatedWindSpeedMps(targetTime);
@@ -113,7 +137,18 @@ public sealed class WindTurbineSimulationRunner
             var rotorRpm = _isFaulted ? 0.0 : windSpeedMps * 1.5;
             var pitchAngle = _isFaulted ? 90.0 : (activePowerKw >= _model.RatedPowerKw ? 12.0 : 0.0);
             var snapshot = new SimulationSnapshot(step, targetTime, windSpeedMps, activePowerKw, cumulativeEnergyKwh, speedMultiplier);
-            _modbusService.Update(snapshot, rotorRpm, pitchAngle);
+
+            var isWeatherUncertain = weatherSnapshot is null || Math.Abs((weatherSnapshot.Timestamp - targetTime).TotalSeconds) > 1.5;
+            var qualityFlags = TelemetryQualityStatus.BuildFlags(
+                hasError: _isFaulted,
+                isPaused: !isRunning,
+                isTimeUncertain: !masterClient.IsConnected,
+                isWeatherUncertain: isWeatherUncertain);
+            var sequenceNumber = Interlocked.Increment(ref _telemetrySequence);
+            _lastWeatherUncertain = isWeatherUncertain;
+            _lastPublishedQualityFlags = qualityFlags;
+
+            _modbusService.Update(snapshot, rotorRpm, pitchAngle, _isFaulted, sequenceNumber, qualityFlags);
 
             if (_rabbitPublisher != null)
             {
@@ -129,7 +164,9 @@ public sealed class WindTurbineSimulationRunner
                     CumulativeEnergyKwh = snapshot.CumulativeEnergyKwh,
                     IsOn = !_isFaulted,
                     ModbusPort = _modbusService.Port,
-                    ModbusUnitId = _modbusService.UnitId
+                    ModbusUnitId = _modbusService.UnitId,
+                    SequenceNumber = sequenceNumber,
+                    QualityStatus = TelemetryQualityStatus.Format(qualityFlags)
                 };
                 telemetry.SetMetric("WindSpeed", snapshot.WindSpeedMps);
                 telemetry.SetMetric("RotorRpm", rotorRpm);
@@ -172,6 +209,7 @@ public sealed class WindTurbineSimulationRunner
                     isRunning = reconnectedEnvironment.IsRunning;
                     IsMasterRunning = isRunning;
                 }
+                SyncQualityMetadataIfChanged();
                 messageTask = masterClient.WaitForNextMessageAsync(cancellationToken);
                 continue;
             }
@@ -180,7 +218,10 @@ public sealed class WindTurbineSimulationRunner
             {
                 if (!await controlTask.ConfigureAwait(false))
                     yield break;
+                if (_modbusService.CheckAndClearErrorReset())
+                    _isFaulted = false;
                 speedMultiplier = ReadRuntimeControls(speedMultiplier);
+                SyncQualityMetadataIfChanged();
                 controlTask = controlTimer.WaitForNextTickAsync(cancellationToken).AsTask();
             }
 
@@ -191,6 +232,7 @@ public sealed class WindTurbineSimulationRunner
 
                 if (message is null)
                 {
+                    SyncQualityMetadataIfChanged();
                     connectionTask ??= masterClient.ConnectWithRetryAsync(cancellationToken);
                 }
                 else if (message.Type == SimulationMessageTypes.Environment)
@@ -201,6 +243,7 @@ public sealed class WindTurbineSimulationRunner
                     CurrentMasterTimeStep = masterTimeStep;
                     isRunning = message.IsRunning;
                     IsMasterRunning = isRunning;
+                    SyncQualityMetadataIfChanged();
                 }
                 else if (message.Type == SimulationMessageTypes.TimeStep)
                 {
@@ -241,6 +284,7 @@ public sealed class WindTurbineSimulationRunner
                         if (Console.IsOutputRedirected || Console.IsErrorRedirected)
                             Console.Error.WriteLine($"[Simulation Master] ACK fehlgeschlagen: {exception.Message}");
                         SetNotice("Verbindung zum Simulations-Master unterbrochen — versuche Reconnect...");
+                        SyncQualityMetadataIfChanged();
                         connectionTask ??= masterClient.ConnectWithRetryAsync(cancellationToken);
                     }
 

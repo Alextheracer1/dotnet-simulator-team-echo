@@ -30,3 +30,22 @@ from(bucket: "sensordata")
   |> filter(fn: (r) => r._field == "active_power_w")
   |> group(columns: ["device_id"])
   |> mean()
+
+// 4. LB05 E2E Proof (a): Count persisted points across all 4 device types for run_id = "lb05-e2e-proof"
+from(bucket: "sensordata")
+  |> range(start: 2020-01-01T00:00:00Z, stop: 2030-01-01T00:00:00Z)
+  |> filter(fn: (r) => r._measurement == "device_telemetry")
+  |> filter(fn: (r) => r.run_id == "lb05-e2e-proof")
+  |> filter(fn: (r) => r._field == "active_power_w")
+  |> group(columns: ["device_type", "device_id"])
+  |> count()
+
+// 5. LB05 E2E Proof (b)/(c): Trace concrete messages (power, sequence_number, quality_status) for a device
+from(bucket: "sensordata")
+  |> range(start: 2020-01-01T00:00:00Z, stop: 2030-01-01T00:00:00Z)
+  |> filter(fn: (r) => r._measurement == "device_telemetry")
+  |> filter(fn: (r) => r.run_id == "lb05-e2e-proof")
+  |> filter(fn: (r) => r.device_id == "pv-1")
+  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")
+  |> sort(columns: ["_time"], desc: true)
+  |> limit(n: 10)

@@ -36,6 +36,29 @@ namespace TeamShared
         public const int BatteryVirtualTime_Tick1 = 20;
         public const int BatteryVirtualTime_Tick2 = 21;
         public const int BatteryVirtualTime_Tick3 = 22;
+
+        // Additive Charger port power registers (17-20)
+        public const int ChargerPort1Power_High = 17;
+        public const int ChargerPort1Power_Low = 18;
+        public const int ChargerPort2Power_High = 19;
+        public const int ChargerPort2Power_Low = 20;
+
+        // Additive Battery extended telemetry registers (23-28)
+        public const int BatteryPluggedDevices_High = 23;
+        public const int BatteryPluggedDevices_Low = 24;
+        public const int BatteryInflowKW_High = 25;
+        public const int BatteryInflowKW_Low = 26;
+        public const int BatteryOutflowKW_High = 27;
+        public const int BatteryOutflowKW_Low = 28;
+
+        // Standardized LB05 Telemetry Metadata Extension Block (Registers 30-34)
+        public const int TelemetryMetadataStart = 30;
+        public const int SequenceNumber_Word0 = 30; // Int64 bits 0..15
+        public const int SequenceNumber_Word1 = 31; // Int64 bits 16..31
+        public const int SequenceNumber_Word2 = 32; // Int64 bits 32..47
+        public const int SequenceNumber_Word3 = 33; // Int64 bits 48..63
+        public const int QualityFlags = 34;         // UInt16 bitmask (TelemetryQualityFlags, Bit 14 = MetadataPresent)
+        public const int TotalTelemetryRegisterCount = 34;
     }
 
     /// <summary>
@@ -231,6 +254,26 @@ namespace TeamShared
             {
                 for (var index = 0; index < 4; index++)
                     _server.holdingRegisters[firstRegister + index] = (short)((bits >> (index * 16)) & 0xFFFF);
+            }
+        }
+
+        /// <summary>
+        /// Writes the standardized LB05 telemetry metadata extension block (registers 30–34):
+        /// 64-bit monotonic sequence number and quality status flags.
+        /// </summary>
+        public void UpdateTelemetryMetadataRegisters(long sequenceNumber, TelemetryQualityFlags qualityFlags)
+        {
+            var seqBits = unchecked((ulong)sequenceNumber);
+            var encodedFlags = unchecked((short)(qualityFlags | TelemetryQualityFlags.MetadataPresent));
+            lock (_registerLock)
+            {
+                for (var index = 0; index < 4; index++)
+                {
+                    _server.holdingRegisters[CommonRegisterMap.SequenceNumber_Word0 + index] =
+                        (short)((seqBits >> (index * 16)) & 0xFFFF);
+                }
+
+                _server.holdingRegisters[CommonRegisterMap.QualityFlags] = encodedFlags;
             }
         }
 

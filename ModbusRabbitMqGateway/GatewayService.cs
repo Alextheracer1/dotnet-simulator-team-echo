@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TeamRabbitMQShared.Consumer;
+using TeamRabbitMQShared.Helpers;
 using TeamRabbitMQShared.Models;
 using TeamRabbitMQShared.Publisher;
 
@@ -15,9 +16,11 @@ public class GatewayService : IAsyncDisposable
     private readonly IRabbitMqPublisher _publisher;
     private readonly IRabbitMqConsumer _consumer;
     private readonly List<ModbusDeviceBridge> _bridges = new();
+    private readonly TelemetryPublishDeduplicator _deduplicator = new();
 
     private long _totalMessagesPublished;
     private long _totalCommandsProcessed;
+    private long _totalDuplicatesSuppressed;
     private bool _isRunning;
 
     public IReadOnlyList<ModbusDeviceBridge> Bridges => _bridges;
@@ -25,6 +28,7 @@ public class GatewayService : IAsyncDisposable
     public bool RabbitMqConsumerConnected => _consumer.IsConnected;
     public long TotalMessagesPublished => Interlocked.Read(ref _totalMessagesPublished);
     public long TotalCommandsProcessed => Interlocked.Read(ref _totalCommandsProcessed);
+    public long TotalDuplicatesSuppressed => Interlocked.Read(ref _totalDuplicatesSuppressed);
     public List<string> RecentActivity { get; } = new();
     private readonly object _activityLock = new();
 
@@ -68,9 +72,16 @@ public class GatewayService : IAsyncDisposable
             var telemetry = bridge.PollTelemetry();
             if (telemetry is not null)
             {
+                if (!_deduplicator.TryPrepareForPublish(telemetry, out _))
+                {
+                    Interlocked.Increment(ref _totalDuplicatesSuppressed);
+                    continue;
+                }
+
                 var success = await _publisher.PublishTelemetryAsync(telemetry, cancellationToken: cancellationToken);
                 if (success)
                 {
+                    _deduplicator.MarkPublished(telemetry);
                     Interlocked.Increment(ref _totalMessagesPublished);
                 }
             }

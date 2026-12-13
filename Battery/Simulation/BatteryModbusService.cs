@@ -16,7 +16,11 @@ public sealed record BatteryModbusSnapshot(
     double CumulativeEnergyKWh,
     double StateOfChargePercent,
     double VoltageV,
-    double SetpointKW);
+    double SetpointKW,
+    TelemetryQualityFlags QualityFlags = TelemetryQualityFlags.MetadataPresent,
+    int PluggedDevicesCount = 0,
+    double InflowKW = 0,
+    double OutflowKW = 0);
 
 /// <summary>
 /// Hosts the EasyModbus TCP server independently of the simulation clock. Register updates continue while
@@ -170,12 +174,13 @@ public sealed class BatteryModbusService : IAsyncDisposable
     {
         var operatingState = snapshot.State == BatteryState.Fault ? (short)3 : snapshot.IsOn ? (short)2 : (short)0;
         var errorCode = snapshot.State == BatteryState.Fault ? (short)1 : (short)0;
+        var virtualTimeSeconds = unchecked((int)new DateTimeOffset(DateTime.SpecifyKind(snapshot.VirtualTime, DateTimeKind.Utc)).ToUnixTimeSeconds());
         _server.UpdateCommonRegisters(
             operatingState,
             errorCode,
             (float)(snapshot.ActivePowerKW * 1000d),
             (float)snapshot.CumulativeEnergyKWh,
-            unchecked((int)snapshot.Sequence),
+            virtualTimeSeconds,
             snapshot.IsOn ? (short)1 : (short)0);
 
         if (includeSetpoint)
@@ -185,5 +190,9 @@ public sealed class BatteryModbusService : IAsyncDisposable
         var currentAmps = snapshot.VoltageV == 0 ? 0 : snapshot.ActivePowerKW * 1000d / snapshot.VoltageV;
         _server.UpdateFloatRegisters(CommonRegisterMap.BatteryCurrent_High, (float)currentAmps);
         _server.UpdateInt64Registers(CommonRegisterMap.BatteryVirtualTime_Tick0, snapshot.VirtualTime.Ticks);
+        _server.UpdateFloatRegisters(CommonRegisterMap.BatteryPluggedDevices_High, snapshot.PluggedDevicesCount);
+        _server.UpdateFloatRegisters(CommonRegisterMap.BatteryInflowKW_High, (float)snapshot.InflowKW);
+        _server.UpdateFloatRegisters(CommonRegisterMap.BatteryOutflowKW_High, (float)snapshot.OutflowKW);
+        _server.UpdateTelemetryMetadataRegisters(snapshot.Sequence, snapshot.QualityFlags);
     }
 }

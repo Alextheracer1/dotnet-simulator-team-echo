@@ -38,4 +38,22 @@ public static class SimulationEnvironmentConfig
         => !string.IsNullOrWhiteSpace(configuredHost)
             ? configuredHost
             : Environment.GetEnvironmentVariable("SIMULATION_MASTER_HOST") ?? "127.0.0.1";
+
+    /// <summary>
+    /// Bestimmt, ob Feldgeräte direkt über RabbitMQ publizieren sollen (Standard: <c>false</c>,
+    /// sodass das <c>ModbusRabbitMqGateway</c> die einzige Telemetriequelle gemäß Single-Telemetry-Source-Regel ist).
+    /// </summary>
+    public static bool IsDirectRabbitMqTelemetryEnabled(string? configuredValue = null)
+    {
+        var value = !string.IsNullOrWhiteSpace(configuredValue)
+            ? configuredValue
+            : Environment.GetEnvironmentVariable("SIMULATION_DIRECT_RABBITMQ_TELEMETRY");
+
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        var normalized = value.Trim();
+        return string.Equals(normalized, "true", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(normalized, "1", StringComparison.Ordinal);
+    }
 }

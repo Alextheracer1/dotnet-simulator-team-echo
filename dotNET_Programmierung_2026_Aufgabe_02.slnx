@@ -21,4 +21,6 @@
   <Project Path="WebDashboard.Tests/WebDashboard.Tests.csproj" />
   <Project Path="TeamInfluxDbShared/TeamInfluxDbShared.csproj" />
   <Project Path="TeamInfluxDbShared.Tests/TeamInfluxDbShared.Tests.csproj" />
+  <Project Path="TelemetryPersistenceWorker/TelemetryPersistenceWorker.csproj" />
+  <Project Path="TelemetryPersistenceWorker.Tests/TelemetryPersistenceWorker.Tests.csproj" />
 </Solution>

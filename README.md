@@ -6,9 +6,9 @@
 [![Modbus TCP](https://img.shields.io/badge/Modbus-TCP%20(Ports%201502--1505)-00599C?style=flat)](https://modbus.org/)
 [![Spectre.Console](https://img.shields.io/badge/UI-Spectre.Console-blue?style=flat)](https://spectreconsole.net/)
 [![Build Status](https://img.shields.io/badge/Build-0%20Errors%20%7C%20Passing-brightgreen?style=flat)](dotNET_Programmierung_2026_Aufgabe_02.slnx)
-[![Tests Passing](https://img.shields.io/badge/Tests-157%2F157%20Passing-success?style=flat)](TeamRabbitMQShared.Tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-189%2F189%20Passing-success?style=flat)](TelemetryPersistenceWorker.Tests/)
 
-**Energy Twin 2026** ist ein industrienahes, verteiltes Simulationssystem und ein digitaler Zwilling eines modernen Microgrids mit erneuerbaren Erzeugern, Großspeichern und DC-Ladeinfrastruktur. Entwickelt als verteilte .NET 10 Multi-Prozess-Architektur für die Lehrveranstaltung *.NET Programmierung für industrienahe Anwendungen* (Leistungsbeurteilungen **LB02** & **LB03**).
+**Energy Twin 2026** ist ein industrienahes, verteiltes Simulationssystem und ein digitaler Zwilling eines modernen Microgrids mit erneuerbaren Erzeugern, Großspeichern und DC-Ladeinfrastruktur. Entwickelt als verteilte .NET 10 Multi-Prozess-Architektur für die Lehrveranstaltung *.NET Programmierung für industrienahe Anwendungen* (Leistungsbeurteilungen **LB02**, **LB03** & **LB05**).
 
 Das System simuliert physikalische Prozesse in Echtzeit über eine gemeinsame virtuelle Simulationszeit, unterstützt standortgenaue Wetterdaten aus Realdatensätzen, bietet standardisierte Feldbusse (Modbus TCP) sowie skalierbares Event-Messaging (RabbitMQ Topic Pub/Sub) und wird über reaktive Spectre.Console Dashboards visualisiert.
 
@@ -86,13 +86,11 @@ Das System besteht aus voneinander isolierten, autonomen .NET 10 Prozessen, die 
    * PV und Wind melden sich dynamisch per Callback (`POST /api/weather/register`) an und erhalten pro Zeitschritt Wetter-Snapshots (mit automatischem lokalem Offline-Fallback bei Verbindungsverlust).
 
 3. **Feldbusebene (Modbus TCP Ports `1502–1505`):**
-   * Jeder Feldgeräte-Simulator betreibt einen Modbus TCP-Server auf einem unprivilegierten Port (1502–1505) mit standardisiertem **LB02 Holding-Register-Layout (1–12)** (Status, Fehlercode, Wirkleistung in Watt, kumulierte Energie in kWh, Zeitstempel, Sollwerte) sowie gerätespezifischen Registern (13+).
+   * Jeder Feldgeräte-Simulator betreibt einen Modbus TCP-Server auf einem unprivilegierten Port (1502–1505) mit standardisiertem **LB02 Holding-Register-Layout (1–12)** (Status, Fehlercode, Wirkleistung in Watt, kumulierte Energie in kWh, Zeitstempel, Sollwerte), gerätespezifischen Registern (13+) sowie dem additiven **LB05-Metadatenblock (30–34)** für `SequenceNumber` und `QualityFlags`.
 
-4. **Messaging & Telemetrie (RabbitMQ `5672` / Exchange `sim.exchange`):**
-   * **Duale Telemetrie-Pipeline:**
-     * **Nativ:** Alle Feldgeräte (`Dual-Port-Charger`, `Battery`, `PV_Simulator`, `WindTurbine_Simulator`) publizieren als native Publisher direkt auf den Topic-Exchange `sim.exchange` und abonnieren Steuerbefehle zur Fernsteuerung.
-     * **Gateway:** `ModbusRabbitMqGateway` pollt parallel die Modbus-Register (1502–1505) als universelle Feldbus-Bridge.
-   * `RabbitMqViewer` abonniert `sim.telemetry.#` und visualisiert alle Telemetrieströme in einem einheitlichen Live-Dashboard.
+4. **Messaging, Telemetrie & Persistenz (RabbitMQ `5672` / Exchange `sim.exchange` → InfluxDB `8086`):**
+   * **Single-Telemetry-Source-Regel:** Im Standardbetrieb (`SIMULATION_DIRECT_RABBITMQ_TELEMETRY=false`) publiziert ausschließlich das `ModbusRabbitMqGateway` Telemetrie auf `sim.exchange` (mit `TelemetryPublishDeduplicator` zur Unterdrückung von Polling-Duplikaten). Die Feldgeräte behalten ihren nativen Command-Consumer (`sim.commands.#`) und können bei Bedarf per Flag auf direktes Publishing umgestellt werden.
+   * `RabbitMqViewer` und `WebDashboard` empfangen auf eigenen ephemeren Queues (`sim.telemetry.#`), während der eigenständige **`TelemetryPersistenceWorker`** über die durable Queue `q.sim.telemetry.influxdb` (`x-max-length: 50`, `x-overflow: "drop-head"`, `prefetch=1`, `autoAck=false`) alle Telemetriepunkte über `IInfluxDbPersistence` in **InfluxDB 2.9.1** (`sensordata`) schreibt.
 
 ---
 
@@ -115,11 +113,25 @@ Die Systementwicklung wurde im Team partnerschaftlich nach klaren Modulgrenzen a
 | **`WeatherSimulator`** | Web Minimal API | HTTP `5005`, Master-TCP `1510` | Realdaten-Wetterdienst (8.784 Stunden Salzburg CSV), Haversine-Distanz, lineare Interpolation, astronomischer Sonnenstand, HTTP REST & Snapshot-Push an PV/Wind. | *Nikolas Giesen* |
 | **`PV_Simulator`** | Console App | Modbus `1504`, Master-TCP `1510`, HTTP `6000+`, RabbitMQ | Photovoltaikanlage (Solarstrahlung, Neigung, Azimut, Modul-/Wechselrichtermodell, Schneebedeckung, Wetter-Push-Integration mit lokalem Fallback). | *Nikolas Giesen* |
 | **`WindTurbine_Simulator`**| Console App | Modbus `1505`, Master-TCP `1510`, HTTP `6100+`, RabbitMQ | Windkraftanlage (Vestas V90 3 MW, aerodynamisches Modell, Rotordrehzahl, Pitch-Winkel, Turbulenzmodell, Wetter-Push-Integration mit lokalem Fallback). | *Nikolas Giesen* |
-| **`TeamRabbitMQShared.Tests`**| Testprojekt | – | 16 automatisierte Unit- und Integrationstests für Telemetrie-Mapping, Command-Handling, Routing-Keys, Logging und Weather-Push. | *Alexander Graf* |
+| **`TeamRabbitMQShared.Tests`**| Testprojekt | – | 23 automatisierte Unit- und Integrationstests für Telemetrie-Mapping, LB05 `SequenceNumber`/`QualityStatus`, Deduplizierung, Routing-Keys, Logging und Weather-Push. | *Alexander Graf / Nikolas Giesen* |
 | **`TeamInfluxDbShared`** | Class Library | – | LB05-Persistenzvertrag (`IInfluxDbPersistence`), `InfluxDbOptions`, `TelemetryPointMapper` & `InfluxDbPersistenceService` (`InfluxDB.Client`). | *Nazar Burdeinyi* |
 | **`TeamInfluxDbShared.Tests`**| Testprojekt | – | 10 automatisierte Unit-Tests für InfluxDB-Mapping, Validierung, Retry-Verhalten & Fehlerpropagation. | *Nazar Burdeinyi* |
+| **`TelemetryPersistenceWorker`** | Console App (`BackgroundService`) | RabbitMQ `5672`, InfluxDB `8086` | Eigenständiger LB05-Persistenz-Worker mit `Host.CreateApplicationBuilder`, DI, `run_id`-Auflösung, manueller Queue `q.sim.telemetry.influxdb`, Ack/Nack + 3 s Cooldown & Graceful Shutdown. | *Nikolas Giesen* |
+| **`TelemetryPersistenceWorker.Tests`** | Testprojekt | – | 15 automatisierte Unit-Tests für Ack/Nack-Strategie, ungültiges JSON, DB-Ausfall + Cooldown, `run_id`-Parsing & DI-Auflösung. | *Nikolas Giesen* |
+| **`Battery.Tests`** | Testprojekt | – | 34 automatisierte Tests für Batteriemodell, Hardware-Grenzwerte, AutoScenario & SimulationHistory. | *Nazar Burdeinyi* |
+| **`Simulations-Master.Tests`** | Testprojekt | – | 29 automatisierte Tests für virtuelle Uhr, TCP-Server, Zeitschritt-Barriere, E2E-Integration & `MasterRabbitMqBridge`. | *Nazar Burdeinyi* |
+| **`WindTurbine_Simulator.Tests`** | Testprojekt | – | 35 automatisierte Tests für Aerodynamikmodell, Pitch/RPM, Energieberechnung & Master-Client-Protokoll. | *Nikolas Giesen* |
+| **`WeatherSimulator.IntegrationTests`** | Testprojekt | – | 8 automatisierte HTTP-Integrationstests gegen den echten Kestrel-Wetterserver. | *Nikolas Giesen* |
 | **`Dual-Port-Charger.Tests`** | Testprojekt | – | 27 automatisierte Tests für Ladekurven-Interpolation, Port-Physik, Dynamic Load Balancing und Störungsmanagement. | *Alexander Graf* |
 | **`WebDashboard.Tests`** | Testprojekt | – | 8 automatisierte Unit-Tests für Telemetrie-Deduplizierung, Energiebilanz, Docker-Container-Filterung, Tool-Image-Auflösung, Container-Create-Payloads und WebSocket-Terminal-Demuxing. | *Alexander Graf* |
+
+### 🏆 LB05 Aufgabenverteilung & Teambeiträge (Persistenz & Upstream-Telemetrie)
+
+| Teammitglied | LB05-Schwerpunkt & Beiträge |
+| :--- | :--- |
+| **Nazar Burdeinyi** | InfluxDB `2.9.1` Docker-Compose-Service & `init-dbrp.sh` (Retention `0`, DBRP `sensordata.autogen`), InfluxDB-Schema-Design, `TeamInfluxDbShared` (`IInfluxDbPersistence`, `InfluxDbOptions`, `TelemetryPointMapper`, `InfluxDbPersistenceService`), `TeamInfluxDbShared.Tests` (10/10), Basis-Doku & Basis-Abfragen (`docs/tutorial-influxdb.md`, `docs/influxdb-queries.*`). |
+| **Nikolas Giesen** | **Teil 1 (Upstream-Telemetrie):** `TelemetryQualityStatus` (17 kanonische Zustände), LB02-kompatible Modbus-Metadatenregister `30–34` in allen 4 Feldgeräten & `ModbusTelemetryMapper`, Single-Telemetry-Source-Regel (`SIMULATION_DIRECT_RABBITMQ_TELEMETRY=false` + `TelemetryPublishDeduplicator`), 7 neue Tests in `TeamRabbitMQShared.Tests`.<br>**Teil 2 (Persistence Worker & E2E):** `TelemetryPersistenceWorker` (`Host.CreateApplicationBuilder`, DI, `run_id`, Option-B Queue `q.sim.telemetry.influxdb`, Ack/Nack + 3 s Cooldown, Graceful Shutdown), `TelemetryPersistenceWorker.Tests` (15/15), [`docs/lb05-e2e-verification.md`](docs/lb05-e2e-verification.md) & Vervollständigung der LB05-Dokumentation. |
+| **Alexander Graf** | Bereitstellung und Pflege der gemeinsamen Basis-Infrastruktur (`TeamShared`, `TeamConsoleShared`, `TeamRabbitMQShared`, `ModbusRabbitMqGateway`, `RabbitMqViewer`, `WebDashboard` inkl. `TelemetryStore`-Deduplizierung) sowie des `Dual-Port-Charger`. |
 
 ### 🐳 Vollständige Docker-Containerisierung (`docker-compose.yml`)
 
@@ -244,14 +256,14 @@ docker compose --profile tools run --rm modbus-diagnose-client
 * **Weather Callbacks:** PV `6000`, Wind `6100`
 
 ### 3. Solution kompilieren
-Kompilieren Sie alle 20 Projekte der Solution:
+Kompilieren Sie alle 24 Projekte der Solution:
 
 ```bash
 # Unter macOS / Linux (mit IPC-Schutz und festem CLI-Home):
 DOTNET_CLI_HOME=/tmp/dotnet_home dotnet build dotNET_Programmierung_2026_Aufgabe_02.slnx -m:1
 
 # Unter Windows:
-dotnet build dotNET_Programmierung_2026_Aufgabe_02.slnx
+dotnet build dotNET_Programmierung_2026_Aufgabe_02.slnx -m:1
 ```
 
 ---
@@ -330,13 +342,16 @@ DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --project WindTurbine_Simulator/Wind
 # (Eingabeaufforderung mit Enter für Standard-Physik und Port 1505 bestätigen)
 ```
 
-#### Phase 4: Gateway & Live-Monitoring
+#### Phase 4: Gateway, Live-Monitoring & Persistenz-Worker
 ```bash
 # Terminal 7: Modbus-RabbitMQ Gateway
 DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --project ModbusRabbitMqGateway/ModbusRabbitMqGateway.csproj
 
 # Terminal 8: RabbitMQ Live-Viewer
 DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --project RabbitMqViewer/RabbitMqViewer.csproj
+
+# Terminal 9: Standalone InfluxDB Persistence Worker (LB05)
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --project TelemetryPersistenceWorker/TelemetryPersistenceWorker.csproj -- --run-id lb05-e2e-proof
 ```
 
 #### Phase 5: Startschuss!
@@ -385,11 +400,13 @@ Alle Konsolenanwendungen sind mit dem einheitlichen `TeamConsoleShared` Theme ge
 
 ## 🧪 Automatisierte Tests & Qualitätssicherung
 
-Das Repository verfügt über 7 dedizierte Test-Suites mit insgesamt **157 automatisierten Tests**:
+Das Repository verfügt über 9 dedizierte Test-Suites mit insgesamt **189 automatisierten Tests**:
 
 | Test-Suite | Tests | Schwerpunkt |
 | :--- | :---: | :--- |
-| **`TeamRabbitMQShared.Tests`** | 16/16 ✅ | Telemetrie-Mapping, Command-DTOs, Routing-Keys, Weather-Push, `SimulationLoggingConfig` & Modbus-Port-Fallback |
+| **`TelemetryPersistenceWorker.Tests`** | 15/15 ✅ | Ack nach Write, ungültiges JSON & Validierungsfehler (`requeue: false`), DB-Ausfall (`requeue: true` + 3s Cooldown), `run_id` CLI/Env/Fallback & DI |
+| **`TeamRabbitMQShared.Tests`** | 23/23 ✅ | Telemetrie-Mapping, LB05 `SequenceNumber`/`QualityStatus` (17 Zustände), Modbus Reg `30–34`, `TelemetryPublishDeduplicator`, Command-DTOs, Routing-Keys, Weather-Push & Port-Fallback |
+| **`TeamInfluxDbShared.Tests`** | 10/10 ✅ | InfluxDB-Point-Mapping für alle 4 Gerätetypen, Validierung, Retry-Verhalten & Fehlerpropagation |
 | **`Dual-Port-Charger.Tests`** | 27/27 ✅ | Ladekurven-Interpolation, Port-Physik, Dynamic Load Balancing & Störungsmanagement |
 | **`Battery.Tests`** | 34/34 ✅ | Batteriemodell, Hardware-Grenzwerte, AutoScenario & SimulationHistory |
 | **`WindTurbine_Simulator.Tests`** | 35/35 ✅ | Aerodynamikmodell, Pitch/RPM, Energieberechnung & Master-Client-Protokoll |
@@ -398,7 +415,9 @@ Das Repository verfügt über 7 dedizierte Test-Suites mit insgesamt **157 autom
 | **`WebDashboard.Tests`** | 8/8 ✅ | Telemetrie-Deduplizierung, Energiebilanz, Docker-Filter/Self-Protection, Tool-Container-Create & Terminal-Stream-Demuxing |
 
 ```bash
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project TelemetryPersistenceWorker.Tests/TelemetryPersistenceWorker.Tests.csproj
 DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project TeamRabbitMQShared.Tests/TeamRabbitMQShared.Tests.csproj
+DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project TeamInfluxDbShared.Tests/TeamInfluxDbShared.Tests.csproj
 DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project Dual-Port-Charger.Tests/Dual-Port-Charger.Tests.csproj
 DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project Battery.Tests/Battery.Tests.csproj
 DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WindTurbine_Simulator.Tests/WindTurbine_Simulator.Tests.csproj
@@ -413,8 +432,8 @@ DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WebDashboard.Te
 
 ```text
 .
-├── dotNET_Programmierung_2026_Aufgabe_02.slnx  # .NET 10 Solution mit allen 20 Projekten
-├── docker-compose.yml                          # Vollständiger Docker-Compose-Stack (9 Core-Dienste + 2 Tools)
+├── dotNET_Programmierung_2026_Aufgabe_02.slnx  # .NET 10 Solution mit allen 24 Projekten
+├── docker-compose.yml                          # Vollständiger Docker-Compose-Stack (10 Core-Dienste + 2 Tools)
 ├── nuget.config                                # Vorkonfigurierte deterministische Package-Quellen
 ├── AGENTS.md                                   # Onboarding- & Entwickler-Richtlinien für LLM/Entwickler
 ├── PROJECT_CONTEXT.md                          # Umfassender Architektur- & Protokoll-Kontext
@@ -437,15 +456,21 @@ DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WebDashboard.Te
 ├── WebDashboard/                               # ASP.NET Core Web-Dashboard (Port 8080, SignalR, Docker & Offline-xterm.js)
 ├── WebDashboard.Tests/                         # 8 Unit-Tests für WebDashboard, Docker & Terminal-Bridge
 │
-├── TeamShared/                                 # Gemeinsame Modbus- & Master-Protokoll-Bibliothek
+├── TeamShared/                                 # Gemeinsame Modbus-, QualityStatus- & Master-Protokoll-Bibliothek
 ├── TeamConsoleShared/                          # Spectre.Console UI-Komponenten & Themes
-├── TeamRabbitMQShared/                         # RabbitMQ Publisher, Consumer, DTOs & Mappings
-├── TeamRabbitMQShared.Tests/                   # 16 Tests für Messaging, Logging & Wetter-Integration
+├── TeamRabbitMQShared/                         # RabbitMQ Publisher, Consumer, DTOs, Mappings & Deduplizierung
+├── TeamRabbitMQShared.Tests/                   # 23 Tests für Messaging, LB05-Metadaten, Logging & Wetter
+├── TeamInfluxDbShared/                         # LB05 InfluxDB-Persistenzvertrag & TelemetryPointMapper
+├── TeamInfluxDbShared.Tests/                   # 10 Unit-Tests für InfluxDB-Mapping & Retries
+├── TelemetryPersistenceWorker/                 # Standalone LB05 Persistenz-Worker (RabbitMQ -> InfluxDB)
+├── TelemetryPersistenceWorker.Tests/           # 15 Unit-Tests für Ack/Nack, Cooldown, run_id & DI
 │
 └── docs/                                       # Detaillierte Dokumentation & Tutorials
     ├── README.md                               # Zentrale Dokumentationsübersicht
     ├── tutorial-dotnet-applications.md         # Schritt-für-Schritt Ausführungsanleitung
     ├── tutorial-rabbitmq-docker.md             # RabbitMQ Docker & .env Einrichtungsanleitung
+    ├── tutorial-influxdb.md                    # LB05 InfluxDB-Setup, Schema, Worker & Vertrag
+    ├── lb05-e2e-verification.md                # LB05 E2E-Funktionsnachweis, Abfragen & Fehlerfall-Tests
     └── development-journal/                    # Studentische Entwicklungsjournale
         ├── Alexander-Graf.md
         ├── Nikolas-Giesen.md
@@ -455,7 +480,8 @@ DOTNET_CLI_HOME=/tmp/dotnet_home dotnet run --no-build --project WebDashboard.Te
 ### Praxis-Tutorials & Spezifikationen:
 * 📖 **[Schritt-für-Schritt Anleitung zur Ausführung](docs/tutorial-dotnet-applications.md)**: Vollständiger Leitfaden zur Multi-Terminal-Ausführung, Fehlerbehebung und Portmatrix.
 * 🐳 **[RabbitMQ mit Docker einrichten](docs/tutorial-rabbitmq-docker.md)**: Konfiguration von RabbitMQ über Docker Compose, `.env` und Management-UI.
-* 🗄️ **[LB05: InfluxDB 2.9.1 Persistence, Schema & C# Contract](docs/lb05-influxdb-persistence.md)**: Schema-Design, DBRP-Mapping, `TeamInfluxDbShared`-Vertrag sowie [Flux-](docs/influxdb-queries.flux) und [InfluxQL-Abfragen](docs/influxdb-queries.influxql).
+* 🗄️ **[LB05: InfluxDB 2.9.1 Persistence, Schema, Worker & C# Contract](docs/tutorial-influxdb.md)**: Schema-Design, DBRP-Mapping, `TeamInfluxDbShared`-Vertrag, `TelemetryPersistenceWorker` sowie [Flux-](docs/influxdb-queries.flux) und [InfluxQL-Abfragen](docs/influxdb-queries.influxql).
+* ✅ **[LB05: End-to-End-Funktionsnachweis & Fehlerfall-Tests](docs/lb05-e2e-verification.md)**: Startreihenfolge mit `--run-id lb05-e2e-proof`, E2E-Abfragen, Container-Restart-Test, Ausfall-/Invalid-JSON-Tests und Graceful Shutdown.
 * 🤖 **[Entwickler- & Agentenrichtlinien (AGENTS.md)](AGENTS.md)**: Architekturstandards, LB02-Holding-Register, Skills und Coding-Vorschriften.
 * 📐 **[Master-Client Protokollspezifikation](TeamShared/SimulationMaster-Client-Protocol.md)**: Detaillierte JSON-Nachrichtendefinition für Zeitschritt-Barriere und Synchronisation.
 

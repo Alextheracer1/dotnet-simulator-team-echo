@@ -12,6 +12,7 @@ class Program
         var weatherTests = new WeatherIntegrationTests();
         var loggingTests = new SimulationLoggingConfigTests();
         var modbusPortTests = new ModbusPortFallbackTests();
+        var sequenceAndQualityTests = new SequenceAndQualityTelemetryTests();
 
         try
         {
@@ -79,7 +80,35 @@ class Program
             modbusPortTests.Start_WhenRequestedPortIsOccupied_FallsBackByTenAndReportsFallback();
             Console.WriteLine("PASSED ✅");
 
-            Console.WriteLine("\nAll 16/16 Unit & Integration Tests Passed Successfully! 🎉");
+            Console.Write("[TEST] TelemetryQualityStatus_All17CanonicalStates_AndRoundTrips... ");
+            sequenceAndQualityTests.TelemetryQualityStatus_Format_ProducesAll17CanonicalStates_AndRoundTrips();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] DeviceTelemetryMessage_SequenceNumberQualityStatusAndLegacyFields... ");
+            sequenceAndQualityTests.DeviceTelemetryMessage_Serialization_PreservesSequenceNumberQualityStatusAndLegacyFields();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] ModbusTelemetryMapper_Extracts64BitSequenceNumberAndQualityStatus... ");
+            sequenceAndQualityTests.ModbusTelemetryMapper_FromRegisters_Extracts64BitSequenceNumberAndQualityStatus_PreservingLb02();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] ModbusTelemetryMapper_LegacyArrayWithoutMetadata_UsesFallbackQualityStatus... ");
+            sequenceAndQualityTests.ModbusTelemetryMapper_FromRegisters_LegacyArrayWithoutMetadata_UsesFallbackQualityStatus();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] FieldDeviceModbusServer_UpdateTelemetryMetadataRegisters_RoundTrips... ");
+            sequenceAndQualityTests.FieldDeviceModbusServer_UpdateTelemetryMetadataRegisters_RoundTripsThroughMapper();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] TelemetryPublishDeduplicator_SuppressesDuplicatesAndEnforcesMonotonicSequence... ");
+            sequenceAndQualityTests.TelemetryPublishDeduplicator_SuppressesDuplicateVirtualTime_AllowsStatusTransition_AndEnforcesMonotonicSequence();
+            Console.WriteLine("PASSED ✅");
+
+            Console.Write("[TEST] SimulationEnvironmentConfig_IsDirectRabbitMqTelemetryEnabled_DefaultsFalse... ");
+            sequenceAndQualityTests.SimulationEnvironmentConfig_IsDirectRabbitMqTelemetryEnabled_DefaultsFalse();
+            Console.WriteLine("PASSED ✅");
+
+            Console.WriteLine("\nAll 23/23 Unit & Integration Tests Passed Successfully! 🎉");
             return 0;
         }
         catch (Exception ex)
