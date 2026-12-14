@@ -8,7 +8,7 @@
     activeTab: "overview",
     wsConnected: false,
     visibleSeries: { pv: true, wind: true, charger: true, battery: true, net: true },
-    hoverIndex: null,
+    hover: null,
     busyContainers: new Set(),
     logModal: {
       open: false,
@@ -36,7 +36,7 @@
       loading: false,
       loadedOnce: false,
       visibleSeries: { pv: true, wind: true, charger: true, battery: true, net: true },
-      hoverIndex: null
+      hover: null
     }
   };
 
@@ -770,26 +770,70 @@
     { key: "net", prop: "netGridKw", label: "Net Grid", color: "#22c55e" }
   ];
 
+  function resolveHoverIndex(history, hoverState) {
+    if (!hoverState || !history || history.length < 2) return null;
+    const ratio = Math.max(0, Math.min(1, hoverState.ratio));
+    return Math.round(ratio * (history.length - 1));
+  }
+
+  function updateChartTooltip(canvasId, tooltipId, history, visibleSeries, hoverState) {
+    const canvas = $(canvasId);
+    const tooltip = $(tooltipId);
+    if (!canvas || !tooltip) return;
+
+    const idx = resolveHoverIndex(history, hoverState);
+    if (idx === null) {
+      tooltip.classList.add("hidden");
+      return;
+    }
+
+    const pt = history[idx];
+    const timeLabel = pt.virtualTime ? fmtIsoTime(pt.virtualTime, true) : fmtLocalTime(pt.timestampUtc);
+    tooltip.innerHTML = `
+      <div style="font-weight:700;margin-bottom:0.25rem;color:#fde047;">${escapeHtml(timeLabel)}</div>
+      ${SERIES_META.filter((s) => visibleSeries[s.key]).map((s) => `
+        <div class="chart-tooltip-row">
+          <span style="color:${s.color};">${s.label}</span>
+          <strong>${fmtNum(pt[s.prop])} kW</strong>
+        </div>
+      `).join("")}
+    `;
+    tooltip.classList.remove("hidden");
+
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width > 0) {
+      const leftPos = Math.min(rect.width - 185, Math.max(12, hoverState.pointerX + 14));
+      tooltip.style.left = `${leftPos}px`;
+      tooltip.style.top = `12px`;
+    }
+  }
+
   function drawChart() {
+    const history = state.snapshot?.history || [];
+    const hoverIndex = resolveHoverIndex(history, state.hover);
     renderPowerChart(
       "powerChart",
-      state.snapshot?.history || [],
+      history,
       state.visibleSeries,
-      state.hoverIndex,
+      hoverIndex,
       "Collecting live power samples…"
     );
+    updateChartTooltip("powerChart", "chartTooltip", history, state.visibleSeries, state.hover);
   }
 
   function drawHistoryChart() {
+    const history = state.history.detail?.series || [];
+    const hoverIndex = resolveHoverIndex(history, state.history.hover);
     renderPowerChart(
       "historyPowerChart",
-      state.history.detail?.series || [],
+      history,
       state.history.visibleSeries,
-      state.history.hoverIndex,
+      hoverIndex,
       state.history.loading
         ? "Querying InfluxDB…"
         : "No persisted time-series samples for the selected run."
     );
+    updateChartTooltip("historyPowerChart", "historyChartTooltip", history, state.history.visibleSeries, state.history.hover);
   }
 
   function fmtAxisTime(pt, multiDay) {
@@ -933,44 +977,24 @@
     }
   }
 
-  function attachChartHover(canvasId, tooltipId, getHistory, getVisibleSeries, setHoverIndex, redraw) {
+  function attachChartHover(canvasId, setHover, redraw) {
     const canvas = $(canvasId);
-    const tooltip = $(tooltipId);
-    if (!canvas || !tooltip) return;
+    if (!canvas) return;
 
     canvas.addEventListener("mousemove", (evt) => {
-      const history = getHistory();
-      if (!history || history.length < 2) return;
       const rect = canvas.getBoundingClientRect();
       const padLeft = 54, padRight = 16;
       const plotW = rect.width - padLeft - padRight;
-      const relX = evt.clientX - rect.left - padLeft;
+      if (plotW <= 0) return;
+      const pointerX = evt.clientX - rect.left;
+      const relX = pointerX - padLeft;
       const ratio = Math.max(0, Math.min(1, relX / plotW));
-      const idx = Math.round(ratio * (history.length - 1));
-      setHoverIndex(idx);
+      setHover({ ratio, pointerX });
       redraw();
-
-      const pt = history[idx];
-      const vis = getVisibleSeries();
-      const timeLabel = pt.virtualTime ? fmtIsoTime(pt.virtualTime, true) : fmtLocalTime(pt.timestampUtc);
-      tooltip.innerHTML = `
-        <div style="font-weight:700;margin-bottom:0.25rem;color:#fde047;">${escapeHtml(timeLabel)}</div>
-        ${SERIES_META.filter((s) => vis[s.key]).map((s) => `
-          <div class="chart-tooltip-row">
-            <span style="color:${s.color};">${s.label}</span>
-            <strong>${fmtNum(pt[s.prop])} kW</strong>
-          </div>
-        `).join("")}
-      `;
-      tooltip.classList.remove("hidden");
-      const leftPos = Math.min(rect.width - 185, Math.max(12, evt.clientX - rect.left + 14));
-      tooltip.style.left = `${leftPos}px`;
-      tooltip.style.top = `12px`;
     });
 
     canvas.addEventListener("mouseleave", () => {
-      setHoverIndex(null);
-      tooltip.classList.add("hidden");
+      setHover(null);
       redraw();
     });
   }
@@ -978,18 +1002,12 @@
   function setupChartHover() {
     attachChartHover(
       "powerChart",
-      "chartTooltip",
-      () => state.snapshot?.history || [],
-      () => state.visibleSeries,
-      (idx) => { state.hoverIndex = idx; },
+      (hover) => { state.hover = hover; },
       drawChart
     );
     attachChartHover(
       "historyPowerChart",
-      "historyChartTooltip",
-      () => state.history.detail?.series || [],
-      () => state.history.visibleSeries,
-      (idx) => { state.history.hoverIndex = idx; },
+      (hover) => { state.history.hover = hover; },
       drawHistoryChart
     );
   }
@@ -1082,7 +1100,7 @@
 
     state.history.selectedRunId = runId;
     state.history.loading = true;
-    state.history.hoverIndex = null;
+    state.history.hover = null;
     if ($("historyChartSubtitle")) {
       $("historyChartSubtitle").textContent = `Loading run '${runId}' from InfluxDB…`;
     }
