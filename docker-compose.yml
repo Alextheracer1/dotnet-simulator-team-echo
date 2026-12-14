@@ -63,6 +63,9 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_DEFAULT_USER:-guest}
       RABBITMQ_PASS: ${RABBITMQ_DEFAULT_PASS:-guest}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
 
   weather-simulator:
     build:
@@ -77,8 +80,8 @@ services:
     environment:
       - TERM=xterm-256color
       - ASPNETCORE_URLS=http://+:5005
-      - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
-      - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
+      - SIMULATION_MASTER_HOST=simulations-master
+      - SIMULATION_MASTER_PORT=1510
     depends_on:
       simulations-master:
         condition: service_started
@@ -99,8 +102,8 @@ services:
       - RABBITMQ_PORT=5672
       - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
       - RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
-      - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
-      - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
+      - SIMULATION_MASTER_HOST=simulations-master
+      - SIMULATION_MASTER_PORT=1510
       - SIMULATION_CSV_LOGGING=${SIMULATION_CSV_LOGGING:-false}
       - SIMULATION_DIRECT_RABBITMQ_TELEMETRY=${SIMULATION_DIRECT_RABBITMQ_TELEMETRY:-false}
     ports:
@@ -127,8 +130,8 @@ services:
       - RABBITMQ_PORT=5672
       - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
       - RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
-      - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
-      - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
+      - SIMULATION_MASTER_HOST=simulations-master
+      - SIMULATION_MASTER_PORT=1510
       - BATTERY_AUTO_START=${BATTERY_AUTO_START:-true}
       - BATTERY_MODBUS_PORT=1503
       - SIMULATION_CSV_LOGGING=${SIMULATION_CSV_LOGGING:-false}
@@ -157,9 +160,9 @@ services:
       - RABBITMQ_PORT=5672
       - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
       - RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
-      - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
-      - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
-      - WEATHER_SIMULATOR_URL=${WEATHER_SIMULATOR_URL:-http://weather-simulator:5005}
+      - SIMULATION_MASTER_HOST=simulations-master
+      - SIMULATION_MASTER_PORT=1510
+      - WEATHER_SIMULATOR_URL=http://weather-simulator:5005
       - WEATHER_CALLBACK_HOST=pv-simulator
       - PV_AUTO_START=${PV_AUTO_START:-true}
       - PV_NOMINAL_POWER_KWP=${PV_NOMINAL_POWER_KWP:-10}
@@ -194,9 +197,9 @@ services:
       - RABBITMQ_PORT=5672
       - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
       - RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
-      - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
-      - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
-      - WEATHER_SIMULATOR_URL=${WEATHER_SIMULATOR_URL:-http://weather-simulator:5005}
+      - SIMULATION_MASTER_HOST=simulations-master
+      - SIMULATION_MASTER_PORT=1510
+      - WEATHER_SIMULATOR_URL=http://weather-simulator:5005
       - WEATHER_CALLBACK_HOST=windturbine-simulator
       - WIND_AUTO_START=${WIND_AUTO_START:-true}
       - WIND_MODBUS_PORT=1505
@@ -291,9 +294,9 @@ services:
       - RABBITMQ_PORT=5672
       - RABBITMQ_USER=${RABBITMQ_DEFAULT_USER:-guest}
       - RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS:-guest}
-      - SIMULATION_MASTER_HOST=${SIMULATION_MASTER_HOST:-simulations-master}
-      - SIMULATION_MASTER_PORT=${SIMULATION_MASTER_PORT:-1510}
-      - WEATHER_SIMULATOR_URL=${WEATHER_SIMULATOR_URL:-http://weather-simulator:5005}
+      - SIMULATION_MASTER_HOST=simulations-master
+      - SIMULATION_MASTER_PORT=1510
+      - WEATHER_SIMULATOR_URL=http://weather-simulator:5005
       - INFLUXDB_URL=http://influxdb:8086
       - INFLUXDB_ORG=${INFLUXDB_ORG:-dotnet}
       - INFLUXDB_BUCKET=${INFLUXDB_BUCKET:-sensordata}
